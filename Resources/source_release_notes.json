@@ -1,5 +1,13 @@
 [
   {
+    "version": "2.36.0",
+    "highlights": [
+      "官方 2.36.0 版本更新了核心 app.asar 与 language_server 二进制组件，重新构建了 Go 语言服务符号布局与桌面宿主运行时。",
+      "管理器已验证本机官方 2.36.0（Apple Silicon）的 Google 签名（TeamIdentifier=EQHXZ8M8AV）、app.asar 与 language_server 指纹，并重新定位凭据隔离入口（keyring_bypass_offset: 39551632）。",
+      "完整支持基于官方 Antigravity 2.36.0 创建新分身及现有实例一键无损极速升级（跳过冗余备份直接覆盖）。"
+    ]
+  },
+  {
     "version": "2.35.2",
     "highlights": [
       "官方 2.35.2 维护更新版本，更新了核心 app.asar 与 language_server 二进制组件，持续提升桌面宿主与多窗口运行稳定性。",
