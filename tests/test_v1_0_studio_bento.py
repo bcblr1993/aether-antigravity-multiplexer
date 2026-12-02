@@ -69,22 +69,22 @@ class TestV100StudioBentoContract(unittest.TestCase):
 
     def test_2_version_info_plist_release_notes_and_build_script(self):
         plist_data = plistlib.loads((ROOT / "Info.plist").read_bytes())
-        self.assertEqual(plist_data.get("CFBundleShortVersionString"), "1.0.3")
-        self.assertEqual(plist_data.get("CFBundleVersion"), "103")
+        self.assertEqual(plist_data.get("CFBundleShortVersionString"), "1.0.4")
+        self.assertEqual(plist_data.get("CFBundleVersion"), "104")
 
         release_notes = (ROOT / "RELEASE_NOTES.md").read_text(encoding="utf-8")
         self.assertTrue(
-            release_notes.lstrip().startswith("## v1.0.3 (Build 103) — 2026-11-30"),
-            "RELEASE_NOTES.md must start with v1.0.3 (Build 103) — 2026-11-30 heading",
+            release_notes.lstrip().startswith("## v1.0.4 (Build 104) — 2026-12-02"),
+            "RELEASE_NOTES.md must start with v1.0.4 (Build 104) — 2026-12-02 heading",
         )
-        for keyword in ("2.36.0", "39551632", "Studio Bento", "Dark Obsidian", "Light Frost"):
-            self.assertIn(keyword, release_notes, f"RELEASE_NOTES.md missing key v1.0.3 summary topic: {keyword}")
+        for keyword in ("2.37.0", "39671424", "Studio Bento", "Dark Obsidian", "Light Frost"):
+            self.assertIn(keyword, release_notes, f"RELEASE_NOTES.md missing key v1.0.4 summary topic: {keyword}")
 
         main_view = (SOURCES / "Views/MainView.swift").read_text(encoding="utf-8")
         self.assertIn('CFBundleShortVersionString', main_view)
-        self.assertIn('?? "1.0.3"', main_view)
+        self.assertIn('?? "1.0.4"', main_view)
         for rel_path, content in read_swift_files().items():
-            self.assertNotIn('?? "1.0.2"', content, f"Stale fallback version 1.0.2 in {rel_path}")
+            self.assertNotIn('?? "1.0.3"', content, f"Stale fallback version 1.0.3 in {rel_path}")
 
         build_sh = (ROOT / "build.sh").read_text(encoding="utf-8")
         self.assertNotIn("manage_backups.py", build_sh)

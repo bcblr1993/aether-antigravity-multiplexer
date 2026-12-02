@@ -1,3 +1,13 @@
+## v1.0.4 (Build 104) — 2026-12-02
+
+### 🚀 全面适配官方最新 Antigravity 2.37.0 Apple Silicon 版 (Official Antigravity 2.37.0 Compatibility)
+- **核心二进制与凭据隔离入口定位**：
+  - 深度解析官方 `2.37.0` `Contents/Resources/bin/language_server`（SHA-256: `8246e1b23b51b650a208ceb6ae25a936f5c8208bfae20a755d3824220ca43c19`），重新定位 `codeassistclient.shouldBypassKeyring` 机器指令入口偏移量为 `39671424` (`0x25d5680`)，严格校验 12 字节 ARM64 栈帧序言（`900b40f9f1c301d13f0210eb`），确保各分身独立 OAuth 凭据与 Keychain 隔离机制稳定生效。
+- **ASAR 补丁与官方签名指纹校验**：
+  - 完整记录 `2.37.0` 官方 `app.asar` 指纹（`7781b2aa00300902a2a3e2e5f6722eedc32216c290f426b47b767c7ce8c08e5f`）与新增模块（`mcpAppViews.js`、`mcpAppViewPreload.js`），通过 Google 官方签名验证（`TeamIdentifier=EQHXZ8M8AV`）与 `create_instance.patch_asar` 补丁及完整性哈希重算实测。
+- **支持一键无损极速升级与持续体验保障**：
+  - 支持直接基于最新官方 `2.37.0` 克隆新建隔离实例或触发已有实例一键无损极速升级（保持数据目录与登录状态，跳过冗余备份），同时延续 `Studio Bento` 模块化架构与 `Dark Obsidian` / `Light Frost` 双主题工作台体验。
+
 ## v1.0.3 (Build 103) — 2026-11-30
 
 ### 🚀 全面适配官方最新 Antigravity 2.36.0 Apple Silicon 版 (Official Antigravity 2.36.0 Compatibility)
