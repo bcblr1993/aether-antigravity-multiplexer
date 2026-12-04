@@ -133,6 +133,11 @@
     "asar": "7781b2aa00300902a2a3e2e5f6722eedc32216c290f426b47b767c7ce8c08e5f",
     "language_server": "8246e1b23b51b650a208ceb6ae25a936f5c8208bfae20a755d3824220ca43c19",
     "keyring_bypass_offset": 39671424
+  },
+  "2.38.0": {
+    "asar": "2c503f76478789fdb3eb6d50fbcaa679ce3ad953fe7ac2c08a93d368981ef192",
+    "language_server": "0d7240d37c78813e9b1f0a40b390f3314eddd0d392fc236ab08a2a78ed4a2dfa",
+    "keyring_bypass_offset": 40567552
   }
 }
 

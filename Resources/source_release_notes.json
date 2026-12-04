@@ -1,5 +1,13 @@
 [
   {
+    "version": "2.38.0",
+    "highlights": [
+      "新增 Chrome Cookie 导入与内置浏览器站点 Cookie 协同模块（chromeCookieImporter.js / chromeCookieDecrypt.js / webviewCookieSites.js 等 10 个模块），并更新核心 app.asar 与 language_server 运行时。",
+      "管理器已验证本机官方 2.38.0（Apple Silicon）的 Google 签名（TeamIdentifier=EQHXZ8M8AV）、app.asar 与 language_server 指纹，并重新定位凭据隔离入口（keyring_bypass_offset: 40567552）。",
+      "完整支持基于官方 Antigravity 2.38.0 创建新分身及现有实例一键无损极速升级（跳过冗余备份直接覆盖）。"
+    ]
+  },
+  {
     "version": "2.37.0",
     "highlights": [
       "新增 MCP App 视图宿主与预加载模块（mcpAppViews.js / mcpAppViewPreload.js），并更新核心 app.asar 与 language_server 运行时组件。",

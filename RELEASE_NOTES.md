@@ -1,3 +1,13 @@
+## v1.0.5 (Build 105) — 2026-12-04
+
+### 🚀 全面适配官方最新 Antigravity 2.38.0 Apple Silicon 版 (Official Antigravity 2.38.0 Compatibility)
+- **核心二进制与凭据隔离入口定位**：
+  - 深度解析官方 `2.38.0` `Contents/Resources/bin/language_server`（SHA-256: `0d7240d37c78813e9b1f0a40b390f3314eddd0d392fc236ab08a2a78ed4a2dfa`），重新定位 `codeassistclient.shouldBypassKeyring` 机器指令入口偏移量为 `40567552` (`0x26b0300`)，严格校验 12 字节 ARM64 栈帧序言（`900b40f9f1c301d13f0210eb`），确保各分身独立 OAuth 凭据与 Keychain 隔离机制稳定生效。
+- **ASAR 补丁与官方签名指纹校验**：
+  - 完整记录 `2.38.0` 官方 `app.asar` 指纹（`2c503f76478789fdb3eb6d50fbcaa679ce3ad953fe7ac2c08a93d368981ef192`）与新增 Chrome Cookie 导入及内置浏览器 Cookie 站点模块（`chromeCookieImporter.js`、`chromeCookieDecrypt.js`、`webviewCookieSites.js` 等 10 个模块），通过 Google 官方签名验证（`TeamIdentifier=EQHXZ8M8AV`）与 `create_instance.patch_asar` 补丁及完整性哈希重算实测。
+- **支持一键无损极速升级与持续体验保障**：
+  - 支持直接基于最新官方 `2.38.0` 克隆新建隔离实例或触发已有实例一键无损极速升级（保持数据目录与登录状态，跳过冗余备份），同时延续 `Studio Bento` 模块化架构与 `Dark Obsidian` / `Light Frost` 双主题工作台体验。
+
 ## v1.0.4 (Build 104) — 2026-12-02
 
 ### 🚀 全面适配官方最新 Antigravity 2.37.0 Apple Silicon 版 (Official Antigravity 2.37.0 Compatibility)
