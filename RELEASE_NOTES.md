@@ -1,3 +1,17 @@
+## v1.0.6 (Build 106) — 2026-12-04
+
+### 🛠 核心稳定性、第二实例唤起与主账号识别重磅修复 (Stability & Compatibility Fix)
+- **修复第二个及后续分身实例点击打不开 / 无窗口的问题**：
+  - 针对官方 Antigravity 使用 Electron `BaseWindow` 作为 Hub 主窗口、同时存在隐藏 `500×500` 辅助捕获 `BrowserWindow` 的新架构，升级 `create_instance.py` 与 `upgrade_all.py` 注入补丁（`AetherPatchVersion = 2`）：通过 `_getHubWins()` 结合 `hubWindows.isAuxWindow` 过滤辅助窗口，并使用 `win` 直连 `_attachHubWindowHooks(win)` 处理非破坏性关闭与隐藏，彻底解决误命中隐藏窗口导致无法新建/恢复 Hub 窗口的问题，支持管理器内一键 `↻ 修复窗口补丁`。
+- **彻底解决管理器高 CPU 占用与界面卡死问题**：
+  - 移除 `BentoInstanceCard` 中持续触发 60–120 FPS 全树重布局的 `.repeatForever` 动画及 `GeometryReader` 动画循环；
+  - 移除后台线程不安全的 `NSAppleScript` 调用，并将 `AXUIElement` 辅助功能操作迁出主线程且增加 `AXIsProcessTrusted()` 与 `0.5s` `AXUIElementSetMessagingTimeout` 守卫；
+  - 对 `MainView` 的 `NSWorkspace` 全局应用事件按 `com.google.antigravity` / `local.antigravity.*` 过滤并与 `StatusBarController` 一起做防抖与节流处理，消除磁盘并发重扫与焦点抢占问题。
+- **修复官方主实例（MAIN 01）已登录却显示「未登录」的问题**：
+  - `AccountDetector` 新增无弹窗 macOS Keychain 属性查询（`SecItemCopyMatching` + `kSecReturnAttributes` 探测 `gemini/antigravity`，绝不触发密码弹窗）与 `credential-user-scope` 本地凭据校验，准确识别主实例登录邮箱与账号状态。
+- **持续支持官方最新 Antigravity `2.38.0`**：
+  - 完整保留 `2.38.0`（`keyring_bypass_offset: 40567552`）及 `Studio Bento` / `Dark Obsidian` / `Light Frost` 双主题工作台体验。
+
 ## v1.0.5 (Build 105) — 2026-12-04
 
 ### 🚀 全面适配官方最新 Antigravity 2.38.0 Apple Silicon 版 (Official Antigravity 2.38.0 Compatibility)

@@ -13,8 +13,6 @@ struct BentoInstanceCard: View {
     @State private var aliasDraft = ""
     @State private var copiedEmail = false
     @State private var showMorePopover = false
-    @State private var dotPulsing = false
-    @State private var progressSliding = false
     @FocusState private var aliasFieldFocused: Bool
 
     private var activity: InstanceActivity { store.activity(for: item) }
@@ -26,7 +24,7 @@ struct BentoInstanceCard: View {
 
     private var canUpgradeInstance: Bool {
         !item.isOriginal && !store.sourceVersion.isEmpty && store.sourceVersion != "—" &&
-        item.version.compare(store.sourceVersion, options: .numeric) == .orderedAscending
+        (item.version.compare(store.sourceVersion, options: .numeric) == .orderedAscending || item.needsPatchRefresh)
     }
 
     var body: some View {
@@ -52,9 +50,6 @@ struct BentoInstanceCard: View {
         .scaleEffect(isHovered ? 1.006 : 1.0)
         .animation(.spring(response: 0.24, dampingFraction: 0.8), value: isHovered)
         .onHover { isHovered = $0 }
-        .onAppear { updatePulseState() }
-        .onChange(of: item.running) { _ in updatePulseState() }
-        .onChange(of: activity.state) { _ in updatePulseState() }
     }
 
     // MARK: - Zone 1 (2-Row Header)
@@ -94,7 +89,7 @@ struct BentoInstanceCard: View {
                 HStack(spacing: 5) {
                     if canUpgradeInstance {
                         Button(action: onUpgrade) {
-                            Text("↑ v\(store.sourceVersion)")
+                            Text(item.needsPatchRefresh && item.version == store.sourceVersion ? "↻ 刷新补丁" : "↑ v\(store.sourceVersion)")
                                 .font(.system(size: 10.5, weight: .bold, design: .monospaced))
                                 .foregroundStyle(.white)
                                 .studioCapsule(background: palette.accentAmber, height: 22)
@@ -136,10 +131,8 @@ struct BentoInstanceCard: View {
         ZStack {
             if item.running {
                 Circle()
-                    .fill(stateColor.opacity(0.36))
+                    .fill(stateColor.opacity(0.24))
                     .frame(width: 12, height: 12)
-                    .scaleEffect(dotPulsing ? 1.45 : 0.9)
-                    .opacity(dotPulsing ? 0.1 : 0.65)
             }
             Circle().fill(stateColor).frame(width: 7.5, height: 7.5)
         }
@@ -323,17 +316,9 @@ struct BentoInstanceCard: View {
                     }
                 }
                 if activity.state.isActiveTask {
-                    GeometryReader { geo in
-                        let w = max(geo.size.width * 0.34, 38)
-                        ZStack(alignment: .leading) {
-                            Capsule().fill(stateColor.opacity(0.16))
-                            Capsule()
-                                .fill(LinearGradient(colors: [stateColor.opacity(0.5), stateColor], startPoint: .leading, endPoint: .trailing))
-                                .frame(width: w)
-                                .offset(x: progressSliding ? max(0, geo.size.width - w) : 0)
-                        }
-                    }
-                    .frame(height: 3.5)
+                    Capsule()
+                        .fill(LinearGradient(colors: [stateColor.opacity(0.45), stateColor], startPoint: .leading, endPoint: .trailing))
+                        .frame(height: 3.5)
                 }
             }
             .padding(8)
@@ -508,15 +493,4 @@ struct BentoInstanceCard: View {
     }
 
     private func hideWindow() { store.hideInstance(item) }
-
-    private func updatePulseState() {
-        dotPulsing = false
-        progressSliding = false
-        if item.running {
-            withAnimation(.easeInOut(duration: 1.5).repeatForever(autoreverses: true)) { dotPulsing = true }
-        }
-        if item.running && activity.state.isActiveTask {
-            withAnimation(.easeInOut(duration: 1.3).repeatForever(autoreverses: true)) { progressSliding = true }
-        }
-    }
 }

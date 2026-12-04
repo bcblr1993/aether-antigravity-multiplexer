@@ -18,6 +18,7 @@ import uuid
 KNOWN = json.loads(pathlib.Path(__file__).with_name("compatibility.json").read_text())
 
 APP_SUPPORT = pathlib.Path.home() / "Library/Application Support/Antigravity Multiplexer"
+PATCH_VERSION = 2
 
 
 @contextmanager
@@ -119,7 +120,7 @@ def patch_asar(source, target, name, data_dir, scheme):
                 f"    if (policy === 'hidden') {{\n"
                 f"        try {{ electron_1.app.dock.hide(); }} catch (_e) {{}}\n"
                 f"    }} else if (policy === 'auto') {{\n"
-                f"        const hasVisible = forceShow || electron_1.BrowserWindow.getAllWindows().some(w => !w.isDestroyed() && w.isVisible());\n"
+                f"        const hasVisible = forceShow || _getHubWins().some(w => !w.isDestroyed?.() && w.isVisible?.());\n"
                 f"        if (hasVisible) {{\n"
                 f"            if (_origDockShow) _origDockShow(); else try {{ electron_1.app.dock.show(); }} catch (_e) {{}}\n"
                 f"        }} else {{\n"
@@ -128,6 +129,49 @@ def patch_asar(source, target, name, data_dir, scheme):
                 f"    }} else {{\n"
                 f"        if (_origDockShow) _origDockShow(); else try {{ electron_1.app.dock.show(); }} catch (_e) {{}}\n"
                 f"    }}\n"
+                f"}}\n"
+                f"function _isAuxWin(w) {{\n"
+                f"    try {{\n"
+                f"        const _hw = require('./hubWindows');\n"
+                f"        if (_hw && typeof _hw.isAuxWindow === 'function' && _hw.isAuxWindow(w)) return true;\n"
+                f"    }} catch (_e) {{}}\n"
+                f"    return false;\n"
+                f"}}\n"
+                f"function _getHubWins() {{\n"
+                f"    try {{\n"
+                f"        if (typeof utils_1.getHubWindows === 'function') {{\n"
+                f"            return utils_1.getHubWindows().filter(w => w && !w.isDestroyed?.() && !_isAuxWin(w));\n"
+                f"        }}\n"
+                f"    }} catch (_e) {{}}\n"
+                f"    const _seen = new Set();\n"
+                f"    const _out = [];\n"
+                f"    const _bw = typeof electron_1.BaseWindow?.getAllWindows === 'function' ? electron_1.BaseWindow.getAllWindows() : [];\n"
+                f"    const _br = typeof electron_1.BrowserWindow?.getAllWindows === 'function' ? electron_1.BrowserWindow.getAllWindows() : [];\n"
+                f"    for (const w of [..._bw, ..._br]) {{\n"
+                f"        if (!w || _seen.has(w) || w.isDestroyed?.() || _isAuxWin(w)) continue;\n"
+                f"        _seen.add(w);\n"
+                f"        _out.push(w);\n"
+                f"    }}\n"
+                f"    return _out;\n"
+                f"}}\n"
+                f"const _hookedHubWins = new WeakSet();\n"
+                f"function _attachHubWindowHooks(win) {{\n"
+                f"    if (!win || typeof win !== 'object' || _hookedHubWins.has(win) || _isAuxWin(win)) return;\n"
+                f"    _hookedHubWins.add(win);\n"
+                f"    try {{\n"
+                f"        win.on('close', (e) => {{\n"
+                f"            if (typeof isQuitting === 'undefined' || !isQuitting) {{\n"
+                f"                e.preventDefault();\n"
+                f"                try {{ win.hide(); }} catch (_e) {{}}\n"
+                f"                try {{ electron_1.app.hide(); }} catch (_e) {{}}\n"
+                f"                _syncDockState(false);\n"
+                f"            }}\n"
+                f"        }});\n"
+                f"        win.on('show', () => _syncDockState(true));\n"
+                f"        win.on('hide', () => _syncDockState(false));\n"
+                f"        win.on('minimize', () => _syncDockState(false));\n"
+                f"        win.on('restore', () => _syncDockState(true));\n"
+                f"    }} catch (_e) {{}}\n"
                 f"}}\n"
                 f"if (electron_1.app && electron_1.app.dock) {{\n"
                 f"    _origDockShow = electron_1.app.dock.show.bind(electron_1.app.dock);\n"
@@ -143,43 +187,39 @@ def patch_asar(source, target, name, data_dir, scheme):
                 f"}}\n"
                 f"const _origCreateWindow = utils_1.createWindow;\n"
                 f"utils_1.createWindow = function(url, storageManager) {{\n"
-                f"    const existing = electron_1.BrowserWindow.getAllWindows();\n"
+                f"    const existing = _getHubWins();\n"
                 f"    if (existing.length > 0) {{\n"
-                f"        if (existing[0].isMinimized()) existing[0].restore();\n"
-                f"        existing[0].show();\n"
-                f"        existing[0].focus();\n"
+                f"        _attachHubWindowHooks(existing[0]);\n"
+                f"        if (existing[0].isMinimized?.()) existing[0].restore();\n"
+                f"        existing[0].show?.();\n"
+                f"        existing[0].focus?.();\n"
+                f"        try {{ electron_1.app.show?.(); electron_1.app.focus?.({{ steal: true }}); }} catch (_e) {{}}\n"
                 f"        _syncDockState(true);\n"
                 f"        return existing[0];\n"
                 f"    }}\n"
                 f"    const win = _origCreateWindow.apply(this, arguments);\n"
+                f"    _attachHubWindowHooks(win);\n"
                 f"    _syncDockState(true);\n"
                 f"    return win;\n"
                 f"}};\n"
                 f"electron_1.app.on('activate', () => {{\n"
-                f"    const wins = electron_1.BrowserWindow.getAllWindows();\n"
+                f"    const wins = _getHubWins();\n"
                 f"    for (const w of wins) {{\n"
-                f"        if (w.isMinimized()) w.restore();\n"
-                f"        w.show();\n"
-                f"        w.focus();\n"
+                f"        _attachHubWindowHooks(w);\n"
+                f"        if (w.isMinimized?.()) w.restore();\n"
+                f"        w.show?.();\n"
+                f"        w.focus?.();\n"
                 f"    }}\n"
-                f"    _syncDockState(true);\n"
+                f"    if (wins.length > 0) {{\n"
+                f"        try {{ electron_1.app.show?.(); electron_1.app.focus?.({{ steal: true }}); }} catch (_e) {{}}\n"
+                f"        _syncDockState(true);\n"
+                f"    }}\n"
                 f"}});\n"
                 f"electron_1.app.on('hide', () => {{\n"
                 f"    _syncDockState(false);\n"
                 f"}});\n"
                 f"electron_1.app.on('browser-window-created', (_event, win) => {{\n"
-                f"    win.on('close', (e) => {{\n"
-                f"        if (!isQuitting) {{\n"
-                f"            e.preventDefault();\n"
-                f"            win.hide();\n"
-                f"            electron_1.app.hide();\n"
-                f"            _syncDockState(false);\n"
-                f"        }}\n"
-                f"    }});\n"
-                f"    win.on('show', () => _syncDockState(true));\n"
-                f"    win.on('hide', () => _syncDockState(false));\n"
-                f"    win.on('minimize', () => _syncDockState(false));\n"
-                f"    win.on('restore', () => _syncDockState(true));\n"
+                f"    if (!_isAuxWin(win)) _attachHubWindowHooks(win);\n"
                 f"}});\n"
             )
             content = replace_once(content, anchor, setup + anchor, "single-instance setup")
@@ -314,21 +354,76 @@ def needs_local_network_patch(app, bundle_id=None):
     plist_path = app / "Contents/Info.plist"
     if not plist_path.is_file():
         return False
+
+
+def needs_patch_refresh(app):
+    plist_path = app / "Contents/Info.plist"
+    if not plist_path.is_file():
+        return False
+    info = plistlib.loads(plist_path.read_bytes())
+    bid = info.get("CFBundleIdentifier", "")
+    if not bid.startswith("local.antigravity."):
+        return False
+    return int(info.get("AetherPatchVersion", 0) or 0) < PATCH_VERSION
     info = plistlib.loads(plist_path.read_bytes())
     bid = bundle_id or info.get("CFBundleIdentifier", "")
     if not bid.startswith("local.antigravity."):
         return False
+
+
+def needs_patch_refresh(app):
+    plist_path = app / "Contents/Info.plist"
+    if not plist_path.is_file():
+        return False
+    info = plistlib.loads(plist_path.read_bytes())
+    bid = info.get("CFBundleIdentifier", "")
+    if not bid.startswith("local.antigravity."):
+        return False
+    return int(info.get("AetherPatchVersion", 0) or 0) < PATCH_VERSION
     if "NSLocalNetworkUsageDescription" not in info:
         return True
     exe = app / "Contents/MacOS/Antigravity"
     if not exe.is_file():
         return False
+
+
+def needs_patch_refresh(app):
+    plist_path = app / "Contents/Info.plist"
+    if not plist_path.is_file():
+        return False
+    info = plistlib.loads(plist_path.read_bytes())
+    bid = info.get("CFBundleIdentifier", "")
+    if not bid.startswith("local.antigravity."):
+        return False
+    return int(info.get("AetherPatchVersion", 0) or 0) < PATCH_VERSION
     data = exe.read_bytes()
     if len(data) < 32:
         return False
+
+
+def needs_patch_refresh(app):
+    plist_path = app / "Contents/Info.plist"
+    if not plist_path.is_file():
+        return False
+    info = plistlib.loads(plist_path.read_bytes())
+    bid = info.get("CFBundleIdentifier", "")
+    if not bid.startswith("local.antigravity."):
+        return False
+    return int(info.get("AetherPatchVersion", 0) or 0) < PATCH_VERSION
     magic, _, _, _, ncmds, sizeofcmds, _, _ = struct.unpack_from("<8I", data, 0)
     if magic != 0xFEEDFACF:
         return False
+
+
+def needs_patch_refresh(app):
+    plist_path = app / "Contents/Info.plist"
+    if not plist_path.is_file():
+        return False
+    info = plistlib.loads(plist_path.read_bytes())
+    bid = info.get("CFBundleIdentifier", "")
+    if not bid.startswith("local.antigravity."):
+        return False
+    return int(info.get("AetherPatchVersion", 0) or 0) < PATCH_VERSION
     expected_uuid = uuid.uuid5(uuid.NAMESPACE_DNS, bid).bytes
     offset = 32
     end = min(32 + sizeofcmds, len(data))
@@ -340,6 +435,17 @@ def needs_local_network_patch(app, bundle_id=None):
             break
         offset += cmdsize
     return False
+
+
+def needs_patch_refresh(app):
+    plist_path = app / "Contents/Info.plist"
+    if not plist_path.is_file():
+        return False
+    info = plistlib.loads(plist_path.read_bytes())
+    bid = info.get("CFBundleIdentifier", "")
+    if not bid.startswith("local.antigravity."):
+        return False
+    return int(info.get("AetherPatchVersion", 0) or 0) < PATCH_VERSION
 
 
 def repair_local_network(app):
@@ -402,7 +508,7 @@ def create(index, source, destination):
             "官方程序文件哈希变化，停止适配以保护现有实例")
     old_url = b"https://antigravity.google/auth-success?app=%s"
     new_url = f"{scheme}://oauth-success?app=%s".encode()
-    require(len(new_url) <= len(old_url), "实例编号过长，回调地址无法适配")
+    require(len(new_url) < len(old_url), "实例编号过长，回调地址无法适配")
     new_url += b"&" + b"x" * (len(old_url) - len(new_url) - 1)
     print(f"正在创建 {name} · {version}", flush=True)
     with tempfile.TemporaryDirectory(prefix="antigravity-build-", dir=destination) as temp_dir:
@@ -422,6 +528,7 @@ def create(index, source, destination):
         app_info["ElectronAsarIntegrity"]["Resources/app.asar"]["hash"] = asar_hash
         app_info["NSAppleEventsUsageDescription"] = f"{name} 需要控制其他应用来执行你发起的自动化任务。"
         app_info["NSLocalNetworkUsageDescription"] = f"{name} 需要访问本地网络以连接局域网设备与开发服务。"
+        app_info["AetherPatchVersion"] = PATCH_VERSION
         plist_path.write_bytes(plistlib.dumps(app_info))
         server_path = stage / "Contents/Resources/bin/language_server"
         server = bytearray(server_path.read_bytes())

@@ -28,6 +28,7 @@ final class StatusBarController: NSObject, NSMenuDelegate {
     private var lastSymbolName = ""
 
     func bind(store: InstanceStore, updaterController: SPUStandardUpdaterController) {
+        let alreadyBound = self.store === store && cancellable != nil
         self.store = store
         self.updaterController = updaterController
         if statusItem == nil {
@@ -39,9 +40,15 @@ final class StatusBarController: NSObject, NSMenuDelegate {
             item.menu = menu
             statusItem = item
         }
-        cancellable = store.objectWillChange.receive(on: RunLoop.main).sink { [weak self] _ in
-            DispatchQueue.main.async { self?.refreshStatusButton() }
+        guard !alreadyBound else {
+            refreshStatusButton()
+            return
         }
+        cancellable = store.objectWillChange
+            .throttle(for: .milliseconds(250), scheduler: RunLoop.main, latest: true)
+            .sink { [weak self] _ in
+                DispatchQueue.main.async { self?.refreshStatusButton() }
+            }
         refreshStatusButton()
     }
 

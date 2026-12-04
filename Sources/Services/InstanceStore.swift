@@ -83,6 +83,10 @@ final class InstanceStore: ObservableObject {
     private var activeConversationURLs: [String: String] = [:]
     private var standbyTickCount = 0
     private var telemetryTickCount = 0
+    private var lastRefreshTime: Date?
+    private var isScanningDisk = false
+    private var workspaceDebounceTask: Task<Void, Never>?
+    private static let requiredPatchVersion = 2
 
     nonisolated private static let cdpSession: URLSession = {
         let cfg = URLSessionConfiguration.ephemeral
@@ -158,7 +162,10 @@ final class InstanceStore: ObservableObject {
 
     var pendingUpgrades: [ManagedInstance] {
         guard canUpgrade, sourceVersion.first?.isNumber == true else { return [] }
-        return instances.filter { !$0.isOriginal && $0.version.first?.isNumber == true && $0.version.compare(sourceVersion, options: .numeric) == .orderedAscending }
+        return instances.filter {
+            !$0.isOriginal && $0.version.first?.isNumber == true &&
+            ($0.version.compare(sourceVersion, options: .numeric) == .orderedAscending || $0.needsPatchRefresh)
+        }
     }
 
     var canUpgrade: Bool { compatibility == "已支持本机版本" }
@@ -291,6 +298,7 @@ final class InstanceStore: ObservableObject {
             CFPreferencesAppSynchronize("com.apple.dock" as CFString)
             Task.detached(priority: .utility) {
                 let proc = Process(); proc.executableURL = URL(fileURLWithPath: "/usr/bin/killall"); proc.arguments = ["Dock"]
+                proc.standardOutput = FileHandle.nullDevice; proc.standardError = FileHandle.nullDevice
                 try? proc.run(); proc.waitUntilExit()
             }
         }
@@ -306,6 +314,7 @@ final class InstanceStore: ObservableObject {
                 Task.detached(priority: .utility) {
                     let proc = Process(); proc.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
                     proc.arguments = [script.path, "--repair-local-network", appPath]
+                    proc.standardOutput = FileHandle.nullDevice; proc.standardError = FileHandle.nullDevice
                     try? proc.run(); proc.waitUntilExit()
                 }
             }
@@ -313,23 +322,28 @@ final class InstanceStore: ObservableObject {
     }
 
     private func syncAppStorageSettings(for items: [ManagedInstance]) {
-        for item in items where !item.isOriginal {
-            guard FileManager.default.fileExists(atPath: item.userDataURL.path) else { continue }
-            let storageFile = item.userDataURL.appendingPathComponent("app_storage.json")
-            var json = (try? Data(contentsOf: storageFile)).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
-            let policy = dockVisibleInstanceIDs.contains(item.id) ? "always" : "hidden"
-            guard (json["runInBackground"] as? String) != "true" || (json["dockPolicy"] as? String) != policy else { continue }
-            json["runInBackground"] = "true"
-            json["dockPolicy"] = policy
-            if let encoded = try? JSONSerialization.data(withJSONObject: json, options: [.prettyPrinted, .sortedKeys]) {
-                try? encoded.write(to: storageFile, options: .atomic)
+        let visibleIDs = dockVisibleInstanceIDs
+        Task.detached(priority: .utility) {
+            for item in items where !item.isOriginal {
+                guard FileManager.default.fileExists(atPath: item.userDataURL.path) else { continue }
+                let storageFile = item.userDataURL.appendingPathComponent("app_storage.json")
+                var json = (try? Data(contentsOf: storageFile)).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
+                let policy = visibleIDs.contains(item.id) ? "always" : "hidden"
+                guard (json["runInBackground"] as? String) != "true" || (json["dockPolicy"] as? String) != policy else { continue }
+                json["runInBackground"] = "true"
+                json["dockPolicy"] = policy
+                if let encoded = try? JSONSerialization.data(withJSONObject: json, options: [.prettyPrinted, .sortedKeys]) {
+                    try? encoded.write(to: storageFile, options: .atomic)
+                }
             }
         }
     }
 
     // MARK: - Discovery & Telemetry Polling
 
-    func refresh() {
+    func refresh(force: Bool = false) {
+        if !force, let last = lastRefreshTime, Date().timeIntervalSince(last) < 0.8 { return }
+        lastRefreshTime = Date()
         let fm = FileManager.default
         let roots = [URL(fileURLWithPath: "/Applications"), fm.homeDirectoryForCurrentUser.appendingPathComponent("Applications")]
         let onScreenPIDs = Self.getOnScreenWindowPIDs()
@@ -346,8 +360,11 @@ final class InstanceStore: ObservableObject {
                 let name = info["CFBundleDisplayName"] as? String ?? app.deletingPathExtension().lastPathComponent
                 let index = instanceIndex(forName: app.deletingPathExtension().lastPathComponent, bundle: bundle)
                 let runningApp = runningApplication(bundleID: bundle, path: app)
+                let patchVer = (info["AetherPatchVersion"] as? NSNumber)?.intValue ?? 0
+                let needsPatchRefresh = (bundle != "com.google.antigravity") && patchVer < Self.requiredPatchVersion
                 found.append(ManagedInstance(id: bundle, name: name, path: app, bundleID: bundle, version: version, index: index,
-                                             running: runningApp != nil, isHidden: isInstanceCollapsed(runningApp, onScreenPIDs: onScreenPIDs)))
+                                             running: runningApp != nil, isHidden: isInstanceCollapsed(runningApp, onScreenPIDs: onScreenPIDs),
+                                             needsPatchRefresh: needsPatchRefresh))
             }
         }
         let sorted = found.sorted { $0.isOriginal != $1.isOriginal ? $0.isOriginal : $0.index < $1.index }
@@ -367,10 +384,31 @@ final class InstanceStore: ObservableObject {
             }
         }
         refreshTelemetry(force: true)
-        let snapshot = sorted
-        Task.detached(priority: .utility) {
-            let usages = TelemetryScanner.scanDiskUsages(instances: snapshot)
-            await MainActor.run { [weak self] in self?.diskUsages = usages }
+        if !isScanningDisk {
+            isScanningDisk = true
+            let snapshot = sorted
+            Task.detached(priority: .utility) {
+                let usages = TelemetryScanner.scanDiskUsages(instances: snapshot)
+                await MainActor.run { [weak self] in
+                    self?.diskUsages = usages
+                    self?.isScanningDisk = false
+                }
+            }
+        }
+    }
+
+    func handleWorkspaceNotification(_ notification: Notification) {
+        let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+        let bid = app?.bundleIdentifier ?? ""
+        let isManaged = bid == "com.google.antigravity" || bid.hasPrefix("local.antigravity.")
+        let switchedFromManaged = notification.name == NSWorkspace.didActivateApplicationNotification && lastFrontmostAntigravityBundle != nil
+        guard isManaged || switchedFromManaged else { return }
+
+        workspaceDebounceTask?.cancel()
+        workspaceDebounceTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 150_000_000)
+            guard !Task.isCancelled else { return }
+            self?.refreshRunningStates()
         }
     }
 
@@ -379,13 +417,15 @@ final class InstanceStore: ObservableObject {
         let updated = instances.map { item in
             let app = runningApplication(bundleID: item.bundleID, path: item.path)
             return ManagedInstance(id: item.id, name: item.name, path: item.path, bundleID: item.bundleID, version: item.version,
-                                   index: item.index, running: app != nil, isHidden: isInstanceCollapsed(app, onScreenPIDs: onScreenPIDs))
+                                   index: item.index, running: app != nil, isHidden: isInstanceCollapsed(app, onScreenPIDs: onScreenPIDs),
+                                   needsPatchRefresh: item.needsPatchRefresh)
         }
         let openBundles = Set(updated.filter { $0.running && !$0.isHidden }.map(\.bundleID))
         if let lastFront = lastFrontmostAntigravityBundle, lastOpenWindowBundles.contains(lastFront),
            !openBundles.contains(lastFront), updated.first(where: { $0.bundleID == lastFront })?.running == true {
+            let recentlyOpened = lastOpenTime[lastFront].map { Date().timeIntervalSince($0) < 3.0 } ?? false
             lastFrontmostAntigravityBundle = nil
-            bringMonitorWallToFront()
+            if !recentlyOpened { bringMonitorWallToFront() }
         }
         lastOpenWindowBundles = openBundles
         if updated != instances { withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) { instances = updated } }
@@ -492,22 +532,8 @@ final class InstanceStore: ObservableObject {
         if let app = runningApplication(bundleID: item.bundleID, path: item.path) {
             _ = app.unhide()
             app.activate(options: [.activateIgnoringOtherApps])
-            Self.runAppleScriptAsync("""
-            tell application "System Events"
-                tell (first process whose bundle identifier is "\(item.bundleID)")
-                    set visible to true
-                    set frontmost to true
-                    repeat with w in (windows)
-                        try
-                            if value of attribute "AXMinimized" of w is true then set value of attribute "AXMinimized" of w to false
-                        end try
-                    end repeat
-                end tell
-            end tell
-            try
-                tell application id "\(item.bundleID)" to reopen
-            end try
-            """)
+            let pid = app.processIdentifier
+            Task.detached(priority: .utility) { Self.unminimizeWindowsViaAccessibility(pid: pid) }
         }
         let cfg = NSWorkspace.OpenConfiguration(); cfg.activates = true; cfg.createsNewApplicationInstance = false
         NSWorkspace.shared.openApplication(at: item.path, configuration: cfg) { [weak self] app, _ in
@@ -549,18 +575,20 @@ final class InstanceStore: ObservableObject {
 
     func collapseAllToMonitorWall() {
         let runningItems = instances.filter(\.running)
+        var pids: [pid_t] = []
         for item in runningItems {
             if let app = runningApplication(bundleID: item.bundleID, path: item.path) {
                 _ = app.hide()
-                Self.collapseWindowViaAccessibility(pid: app.processIdentifier)
+                pids.append(app.processIdentifier)
             }
-            Self.runAppleScriptAsync("tell application \"System Events\" to set visible of (first process whose bundle identifier is \"\(item.bundleID)\") to false")
         }
-        Task {
+        let capturedPids = pids
+        Task.detached(priority: .utility) {
+            for pid in capturedPids { Self.collapseWindowViaAccessibility(pid: pid) }
             await withTaskGroup(of: Void.self) { group in
                 for item in runningItems { group.addTask { _ = await Self.collapseInstanceWindowCDP(item: item) } }
             }
-            await MainActor.run { self.refreshRunningStates() }
+            await MainActor.run { [weak self] in self?.refreshRunningStates() }
         }
         lastFrontmostAntigravityBundle = nil
         bringMonitorWallToFront()
@@ -570,9 +598,11 @@ final class InstanceStore: ObservableObject {
     private func collapseInstanceWindow(_ item: ManagedInstance, app: NSRunningApplication?) {
         guard let app = app ?? runningApplication(bundleID: item.bundleID, path: item.path) else { return }
         _ = app.hide()
-        Task { _ = await Self.collapseInstanceWindowCDP(item: item) }
-        Self.collapseWindowViaAccessibility(pid: app.processIdentifier)
-        Self.runAppleScriptAsync("tell application \"System Events\" to set visible of (first process whose bundle identifier is \"\(item.bundleID)\") to false")
+        let pid = app.processIdentifier
+        Task.detached(priority: .utility) {
+            Self.collapseWindowViaAccessibility(pid: pid)
+            _ = await Self.collapseInstanceWindowCDP(item: item)
+        }
     }
 
     nonisolated private static func collapseInstanceWindowCDP(item: ManagedInstance) async -> Bool {
@@ -601,8 +631,10 @@ final class InstanceStore: ObservableObject {
         return collapsedAny
     }
 
-    private static func collapseWindowViaAccessibility(pid: pid_t) {
+    nonisolated private static func collapseWindowViaAccessibility(pid: pid_t) {
+        guard AXIsProcessTrusted() else { return }
         let appElem = AXUIElementCreateApplication(pid)
+        _ = AXUIElementSetMessagingTimeout(appElem, 0.5)
         var windowsRef: CFTypeRef?
         guard AXUIElementCopyAttributeValue(appElem, kAXWindowsAttribute as CFString, &windowsRef) == .success,
               let windows = windowsRef as? [AXUIElement] else { return }
@@ -611,6 +643,22 @@ final class InstanceStore: ObservableObject {
             var minBtnRef: CFTypeRef?
             if AXUIElementCopyAttributeValue(win, "AXMinimizeButton" as CFString, &minBtnRef) == .success, let minBtnRef {
                 _ = AXUIElementPerformAction(minBtnRef as! AXUIElement, kAXPressAction as CFString)
+            }
+        }
+    }
+
+    nonisolated private static func unminimizeWindowsViaAccessibility(pid: pid_t) {
+        guard AXIsProcessTrusted() else { return }
+        let appElem = AXUIElementCreateApplication(pid)
+        _ = AXUIElementSetMessagingTimeout(appElem, 0.5)
+        var windowsRef: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(appElem, kAXWindowsAttribute as CFString, &windowsRef) == .success,
+              let windows = windowsRef as? [AXUIElement] else { return }
+        for win in windows {
+            var minRef: CFTypeRef?
+            if AXUIElementCopyAttributeValue(win, "AXMinimized" as CFString, &minRef) == .success,
+               (minRef as? NSNumber)?.boolValue == true {
+                _ = AXUIElementSetAttributeValue(win, "AXMinimized" as CFString, kCFBooleanFalse)
             }
         }
     }
@@ -660,8 +708,9 @@ final class InstanceStore: ObservableObject {
     func createInstance(initialAlias: String = "", destination: URL = URL(fileURLWithPath: "/Applications")) {
         guard !busy else { return }
         guard let script = Bundle.main.url(forResource: "create_instance", withExtension: "py") else { error = "应用缺少创建组件。"; return }
+        let sourcePath = instances.first(where: { $0.isOriginal })?.path.path ?? "/Applications/Antigravity.app"
         let idx = nextAvailableIndex, trimmed = initialAlias.trimmingCharacters(in: .whitespacesAndNewlines)
-        runScript(script, arguments: ["--index", String(idx), "--source", "/Applications/Antigravity.app", "--destination", destination.path], starting: "正在检查官方应用…\n") { [weak self] in
+        runScript(script, arguments: ["--index", String(idx), "--source", sourcePath, "--destination", destination.path], starting: "正在检查官方应用…\n") { [weak self] in
             if !trimmed.isEmpty { self?.aliases["local.antigravity.instance\(idx)"] = trimmed }
         }
     }
@@ -669,7 +718,8 @@ final class InstanceStore: ObservableObject {
     func upgrade(_ selected: [ManagedInstance]) {
         guard !busy, !selected.isEmpty, selected.allSatisfy({ pendingUpgrades.contains($0) }) else { return }
         guard let script = Bundle.main.url(forResource: "upgrade_all", withExtension: "py") else { error = "应用缺少升级组件。"; return }
-        runScript(script, arguments: ["--source", "/Applications/Antigravity.app", "--only-indices", selected.map { String($0.index) }.joined(separator: ","), "--skip-backup"],
+        let sourcePath = instances.first(where: { $0.isOriginal })?.path.path ?? "/Applications/Antigravity.app"
+        runScript(script, arguments: ["--source", sourcePath, "--only-indices", selected.map { String($0.index) }.joined(separator: ","), "--skip-backup"],
                   starting: "正在检查本机主实例和选定副本；⚡️ 已跳过备份直接替换…\n")
     }
 
@@ -733,7 +783,7 @@ final class InstanceStore: ObservableObject {
                         }
                     }
                     if process.terminationStatus == 0 { onSuccess?() }
-                    self.refresh()
+                    self.refresh(force: true)
                 }
             }
         } catch {
@@ -878,10 +928,6 @@ final class InstanceStore: ObservableObject {
     private func isInstanceCollapsed(_ app: NSRunningApplication?, onScreenPIDs: Set<pid_t>) -> Bool {
         guard let app else { return true }
         return app.isHidden || !onScreenPIDs.contains(app.processIdentifier)
-    }
-
-    nonisolated private static func runAppleScriptAsync(_ source: String) {
-        DispatchQueue.global(qos: .userInitiated).async { var err: NSDictionary?; NSAppleScript(source: source)?.executeAndReturnError(&err) }
     }
 
     nonisolated private static func withTimeout<T: Sendable>(seconds: Double, operation: @escaping @Sendable () async throws -> T) async throws -> T {

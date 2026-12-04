@@ -139,6 +139,19 @@ struct ManagedInstance: Identifiable, Hashable, Sendable {
     let index: Int
     let running: Bool
     let isHidden: Bool
+    let needsPatchRefresh: Bool
+
+    init(id: String, name: String, path: URL, bundleID: String, version: String, index: Int, running: Bool, isHidden: Bool, needsPatchRefresh: Bool = false) {
+        self.id = id
+        self.name = name
+        self.path = path
+        self.bundleID = bundleID
+        self.version = version
+        self.index = index
+        self.running = running
+        self.isHidden = isHidden
+        self.needsPatchRefresh = needsPatchRefresh
+    }
 
     var isOriginal: Bool { bundleID == "com.google.antigravity" }
     var badgeLabel: String { isOriginal ? "MAIN 01" : String(format: "#%02d", index) }

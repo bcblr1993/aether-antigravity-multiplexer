@@ -42,7 +42,7 @@ struct MainView: View {
     @State private var autoCheckUpdates = true
 
     private var appVersion: String {
-        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.5"
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.6"
     }
 
     private var palette: StudioPalette {
@@ -130,11 +130,11 @@ struct MainView: View {
             NSApp.activate(ignoringOtherApps: true)
         }
         .onReceive(NotificationCenter.default.publisher(for: .openCreateInstanceRequested)) { _ in showCreateSheet = true }
-        .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didLaunchApplicationNotification)) { _ in store.refreshRunningStates() }
-        .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didTerminateApplicationNotification)) { _ in store.refreshRunningStates() }
-        .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didActivateApplicationNotification)) { _ in store.refreshRunningStates() }
-        .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didHideApplicationNotification)) { _ in store.refreshRunningStates() }
-        .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didUnhideApplicationNotification)) { _ in store.refreshRunningStates() }
+        .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didLaunchApplicationNotification)) { store.handleWorkspaceNotification($0) }
+        .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didTerminateApplicationNotification)) { store.handleWorkspaceNotification($0) }
+        .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didActivateApplicationNotification)) { store.handleWorkspaceNotification($0) }
+        .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didHideApplicationNotification)) { store.handleWorkspaceNotification($0) }
+        .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didUnhideApplicationNotification)) { store.handleWorkspaceNotification($0) }
         .onReceive(Timer.publish(every: 2.5, on: .main, in: .common).autoconnect()) { _ in store.periodicTick() }
         .sheet(isPresented: $showCreateSheet) { CreateInstanceSheet(store: store, palette: palette) }
         .sheet(item: $upgradeRequest) { req in

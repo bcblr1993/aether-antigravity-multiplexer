@@ -73,13 +73,17 @@ class CompatibilityTests(unittest.TestCase):
         import pathlib
         create_instance_py = (pathlib.Path(__file__).resolve().parents[1] / "Resources/create_instance.py").read_text(encoding="utf-8")
         self.assertIn("utils_1.createWindow = function(url, storageManager)", create_instance_py)
-        self.assertIn("const existing = electron_1.BrowserWindow.getAllWindows()", create_instance_py)
+        self.assertIn("function _getHubWins()", create_instance_py)
+        self.assertIn("electron_1.BaseWindow?.getAllWindows", create_instance_py)
+        self.assertIn("isAuxWindow", create_instance_py)
+        self.assertIn("function _attachHubWindowHooks(win)", create_instance_py)
+        self.assertIn("AetherPatchVersion", create_instance_py)
         self.assertIn("win.hide()", create_instance_py)
         self.assertIn("electron_1.app.hide()", create_instance_py)
         self.assertIn("e.preventDefault()", create_instance_py)
-        self.assertIn("if (w.isMinimized()) w.restore()", create_instance_py)
-        self.assertIn("w.show()", create_instance_py)
-        self.assertIn("w.focus()", create_instance_py)
+        self.assertIn("w.isMinimized?.()", create_instance_py)
+        self.assertIn("w.show?.()", create_instance_py)
+        self.assertIn("w.focus?.()", create_instance_py)
         self.assertIn("electron_1.app.on('activate'", create_instance_py)
 
     def test_patch_asar_suppresses_clone_tray_icon(self):

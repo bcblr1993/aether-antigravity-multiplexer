@@ -69,22 +69,22 @@ class TestV100StudioBentoContract(unittest.TestCase):
 
     def test_2_version_info_plist_release_notes_and_build_script(self):
         plist_data = plistlib.loads((ROOT / "Info.plist").read_bytes())
-        self.assertEqual(plist_data.get("CFBundleShortVersionString"), "1.0.5")
-        self.assertEqual(plist_data.get("CFBundleVersion"), "105")
+        self.assertEqual(plist_data.get("CFBundleShortVersionString"), "1.0.6")
+        self.assertEqual(plist_data.get("CFBundleVersion"), "106")
 
         release_notes = (ROOT / "RELEASE_NOTES.md").read_text(encoding="utf-8")
         self.assertTrue(
-            release_notes.lstrip().startswith("## v1.0.5 (Build 105) — 2026-12-04"),
-            "RELEASE_NOTES.md must start with v1.0.5 (Build 105) — 2026-12-04 heading",
+            release_notes.lstrip().startswith("## v1.0.6 (Build 106) — 2026-12-04"),
+            "RELEASE_NOTES.md must start with v1.0.6 (Build 106) — 2026-12-04 heading",
         )
         for keyword in ("2.38.0", "40567552", "Studio Bento", "Dark Obsidian", "Light Frost"):
-            self.assertIn(keyword, release_notes, f"RELEASE_NOTES.md missing key v1.0.5 summary topic: {keyword}")
+            self.assertIn(keyword, release_notes, f"RELEASE_NOTES.md missing key v1.0.6 summary topic: {keyword}")
 
         main_view = (SOURCES / "Views/MainView.swift").read_text(encoding="utf-8")
         self.assertIn('CFBundleShortVersionString', main_view)
-        self.assertIn('?? "1.0.5"', main_view)
+        self.assertIn('?? "1.0.6"', main_view)
         for rel_path, content in read_swift_files().items():
-            self.assertNotIn('?? "1.0.4"', content, f"Stale fallback version 1.0.4 in {rel_path}")
+            self.assertNotIn('?? "1.0.5"', content, f"Stale fallback version 1.0.5 in {rel_path}")
 
         build_sh = (ROOT / "build.sh").read_text(encoding="utf-8")
         self.assertNotIn("manage_backups.py", build_sh)
@@ -247,6 +247,25 @@ class TestV100StudioBentoContract(unittest.TestCase):
         self.assertIn("@main", app_entry)
         self.assertIn("SPUStandardUpdaterController", app_entry)
         self.assertIn("applicationDockMenu", app_entry)
+
+    def test_7_v1_0_6_hang_login_and_window_fixes(self):
+        detector = (SOURCES / "Services/AccountDetector.swift").read_text(encoding="utf-8")
+        self.assertIn("SecItemCopyMatching", detector)
+        self.assertIn("kSecReturnAttributes", detector)
+        self.assertIn("credential-user-scope", detector)
+        self.assertNotIn("kSecReturnData", detector)
+
+        card = (SOURCES / "Views/BentoInstanceCard.swift").read_text(encoding="utf-8")
+        self.assertNotIn("repeatForever", card)
+
+        store = (SOURCES / "Services/InstanceStore.swift").read_text(encoding="utf-8")
+        self.assertNotIn("NSAppleScript", store)
+        self.assertIn("AXIsProcessTrusted", store)
+        self.assertIn("AXUIElementSetMessagingTimeout", store)
+        self.assertIn("func handleWorkspaceNotification", store)
+
+        app_entry = (SOURCES / "App/MultiplexerApp.swift").read_text(encoding="utf-8")
+        self.assertIn(".throttle(", app_entry)
 
 
 if __name__ == "__main__":

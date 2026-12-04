@@ -1,4 +1,5 @@
 import Foundation
+import Security
 
 /// Zero-permission, zero-network local Google account detector.
 enum AccountDetector {
@@ -28,13 +29,40 @@ enum AccountDetector {
             candidates.append(String(format: "ag%04d-standalone-oauth-token", item.index))
         }
         let fm = FileManager.default
-        return candidates.contains { file in
+        if candidates.contains(where: { file in
             let path = geminiDir.appendingPathComponent(file).path
             guard fm.fileExists(atPath: path),
                   let attrs = try? fm.attributesOfItem(atPath: path),
                   let size = (attrs[.size] as? NSNumber)?.int64Value else { return false }
             return size > 0
+        }) {
+            return true
         }
+        if item.isOriginal || item.index == 1 {
+            let scopeURL = homeDirectory.appendingPathComponent("Library/Application Support/Antigravity/credential-user-scope")
+            if let raw = try? String(contentsOf: scopeURL, encoding: .utf8),
+               !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                return true
+            }
+            if homeDirectory.standardizedFileURL == fm.homeDirectoryForCurrentUser.standardizedFileURL,
+               hasOriginalKeychainCredential() {
+                return true
+            }
+        }
+        return false
+    }
+
+    /// Queries macOS Keychain attributes only (never reads secret data) to avoid triggering password prompts.
+    private static func hasOriginalKeychainCredential() -> Bool {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: "gemini",
+            kSecAttrAccount as String: "antigravity",
+            kSecReturnAttributes as String: true,
+            kSecMatchLimit as String: kSecMatchLimitOne,
+        ]
+        var result: CFTypeRef?
+        return SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess
     }
 
     static func detect(for item: ManagedInstance, homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser) -> InstanceAccountInfo {
