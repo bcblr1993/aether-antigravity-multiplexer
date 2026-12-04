@@ -217,10 +217,18 @@ class UpgradeAndProgressTests(unittest.TestCase):
         self.assertNotIn("[PROGRESS:", "\n".join(clean_lines))
 
     def test_clean_script_removes_notary_and_preserves_canonical(self):
-        """Verify that scripts/clean.sh removes notary zips and historical zips while preserving canonical files."""
+        """Verify that scripts/clean.sh removes notary zips, SwiftPM build outputs, and historical zips while preserving canonical files."""
         clean_script = pathlib.Path(__file__).resolve().parents[1] / "scripts/clean.sh"
         self.assertTrue(clean_script.exists())
         self.assertTrue(os.access(clean_script, os.X_OK))
+        content = clean_script.read_text(encoding="utf-8")
+        post_block = content.split("--post-release|post-release)")[1].split(";;")[0]
+        self.assertIn(".build/out", post_block)
+        self.assertIn(".build/arm64-apple-macosx", post_block)
+        self.assertIn("*-notary.zip", post_block)
+        self.assertIn('$CURRENT_ARCHIVE', post_block)
+        self.assertNotIn("Icon.icns", content.split("rm -rf")[1].splitlines()[0])
+        self.assertNotRegex(content, r"rm\s+-rf[^\n]*\bIcon\.icns\b")
 
     def test_cli_force_flag_parsing(self):
         """Verify upgrade_all.py CLI parser recognizes --force."""

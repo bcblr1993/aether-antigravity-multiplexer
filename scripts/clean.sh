@@ -21,8 +21,8 @@ case "$MODE" in
     echo ""
     echo "模式选项:"
     echo "  standard (默认)    清理根目录临时 App、未装订公证包与历史旧版 zip，清理 /tmp 残留"
-    echo "  --post-release     版本发布后执行：卸载临时构建与归档负载，保留当前版本元数据"
-    echo "  --deep / --all     深度清理：包含上述全部，并清理 SPM 构建输出 (.build/out) 与图标"
+    echo "  --post-release     版本发布后执行：清理临时构建(.build/out等)、旧版 zip 与 /tmp 残留，保留当前版本正式包与元数据"
+    echo "  --deep / --all     深度清理：包含上述全部，并清理所有 dist/*.zip（保留受跟踪图标 Icon.icns）"
     exit 0
     ;;
 
@@ -37,12 +37,13 @@ case "$MODE" in
       find dist/ -type f -name "*.zip" ! -name "$CURRENT_ARCHIVE" -delete 2>/dev/null || true
     fi
     
-    # 3. 清理根目录下编辑构建生成的 app bundle
-    rm -rf "Aether Antigravity Multiplexer.app" 2>/dev/null || true
+    # 3. 清理根目录下编辑构建生成的 app bundle 与临时 SwiftPM 构建输出（保留 Sparkle 依赖缓存）
+    rm -rf "Aether Antigravity Multiplexer.app" .build/out .build/arm64-apple-macosx .build/release .build/manifest.pif 2>/dev/null || true
+    swift package clean 2>/dev/null || true
     
     # 4. 清理系统 /tmp 下本项目构建或分析残留的临时文件
-    rm -rf /tmp/aether-icon.* /tmp/antigravity-appcast.* /tmp/antigravity_sample.txt 2>/dev/null || true
-    rm -rf "${TMPDIR:-/tmp}/aether-icon."* "${TMPDIR:-/tmp}/antigravity-appcast."* 2>/dev/null || true
+    rm -rf /tmp/aether-icon.* /tmp/antigravity-appcast.* /tmp/antigravity_sample.txt /tmp/AntigravityMultiplexer_*.sample.txt 2>/dev/null || true
+    rm -rf "${TMPDIR:-/tmp}/aether-icon."* "${TMPDIR:-/tmp}/antigravity-appcast."* "${TMPDIR:-/tmp}/AntigravityMultiplexer_"*.sample.txt 2>/dev/null || true
     ;;
 
   --deep|--all|deep|all)
@@ -51,8 +52,8 @@ case "$MODE" in
     # 1. 彻底删除临时公证包、日志与所有 dist 压缩包
     rm -f dist/*.zip dist/notarization.json dist/notarization-log.json 2>/dev/null || true
     
-    # 2. 清理根目录构建产物与临时图标
-    rm -rf "Aether Antigravity Multiplexer.app" Icon.icns 2>/dev/null || true
+    # 2. 清理根目录临时构建产物（保留受跟踪的 Icon.icns）
+    rm -rf "Aether Antigravity Multiplexer.app" 2>/dev/null || true
     
     # 3. 清理 Swift Package Manager 构建输出目录（保留 Sparkle 工具以防重新下载慢，清理 .build/out）
     if [[ -d ".build/out" ]]; then
@@ -61,11 +62,12 @@ case "$MODE" in
     if [[ -d ".build/arm64-apple-macosx" ]]; then
       rm -rf .build/arm64-apple-macosx
     fi
+    rm -rf .build/release .build/manifest.pif 2>/dev/null || true
     swift package clean 2>/dev/null || true
     
     # 4. 清理 /tmp 临时文件
-    rm -rf /tmp/aether-icon.* /tmp/antigravity-appcast.* /tmp/antigravity_sample.txt 2>/dev/null || true
-    rm -rf "${TMPDIR:-/tmp}/aether-icon."* "${TMPDIR:-/tmp}/antigravity-appcast."* 2>/dev/null || true
+    rm -rf /tmp/aether-icon.* /tmp/antigravity-appcast.* /tmp/antigravity_sample.txt /tmp/AntigravityMultiplexer_*.sample.txt 2>/dev/null || true
+    rm -rf "${TMPDIR:-/tmp}/aether-icon."* "${TMPDIR:-/tmp}/antigravity-appcast."* "${TMPDIR:-/tmp}/AntigravityMultiplexer_"*.sample.txt 2>/dev/null || true
     ;;
 
   --standard|standard|*)
