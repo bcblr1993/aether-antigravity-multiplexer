@@ -1,5 +1,13 @@
 [
   {
+    "version": "2.39.0",
+    "highlights": [
+      "同步适配官方 Antigravity 2.39.0（Apple Silicon）核心 app.asar 与 language_server 运行时（保持 93 个内置 dist 模块结构）。",
+      "管理器已验证本机官方 2.39.0 的 Google 签名（TeamIdentifier=EQHXZ8M8AV）、app.asar 与 language_server 指纹，并重新定位凭据隔离入口（keyring_bypass_offset: 40414064）。",
+      "完整支持基于官方 Antigravity 2.39.0 创建新分身及现有实例一键无损极速升级（跳过冗余备份直接覆盖）。"
+    ]
+  },
+  {
     "version": "2.38.0",
     "highlights": [
       "新增 Chrome Cookie 导入与内置浏览器站点 Cookie 协同模块（chromeCookieImporter.js / chromeCookieDecrypt.js / webviewCookieSites.js 等 10 个模块），并更新核心 app.asar 与 language_server 运行时。",

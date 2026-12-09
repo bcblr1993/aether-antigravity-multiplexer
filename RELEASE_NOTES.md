@@ -1,3 +1,12 @@
+## v1.0.7 (Build 107) — 2026-12-09
+
+### ✨ 新版本适配：完整支持 Antigravity 2.39.0
+- **官方 Antigravity 2.39.0 兼容指纹与运行时校验**：
+  - 已完成本机官方 Apple Silicon `2.39.0` 签名（`TeamIdentifier=EQHXZ8M8AV`）、`app.asar` 与 `language_server` SHA-256 指纹校验，并更新凭据隔离偏移（`keyring_bypass_offset: 40414064`）。
+  - 完整支持基于官方 `2.39.0` 创建新分身，以及将现有旧版本实例一键无损极速升级至 `2.39.0`（跳过冗余备份直接覆盖）。
+- **Studio Bento 架构与双主题持续打磨**：
+  - 保留 **Dark Obsidian（深邃黑曜石）** / **Light Frost（清透白霜）** 双主题切换、实时账号识别与分身状态监控，以及发布后自动清理构建临时产物机制。
+
 ## v1.0.6 (Build 106) — 2026-12-04
 
 ### 🛠 核心稳定性、第二实例唤起与主账号识别重磅修复 (Stability & Compatibility Fix)
