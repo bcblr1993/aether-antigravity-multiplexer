@@ -1,3 +1,14 @@
+## v1.0.8 (Build 108) — 2026-12-11
+
+### 🐛 修复新建多开实例直接从第 8 个开始的问题
+- **从 `#02`（`Antigravity Second`）顺次创建多开实例**：
+  - 修复 `InstanceStore.nextAvailableIndex` 与 `create_instance.py` 原本硬编码从第 8 个实例起始的问题；新用户首次创建多开实例现在会从 `#02`（`Antigravity Second` / `~/.gemini-1` / `antigravity-2://`）顺次分配，并自动跳过已占用编号或已存在的数据目录/应用路径。
+  - 优先按 `local.antigravity.instance<N>` 解析实例编号，避免 `Twenty Second` 等高编号名称被误匹配。
+- **完整兼容新创建与历史遗留的 `#02`–`#07` 实例**：
+  - `upgrade_all.py`、`destroy_instance.py`、`clear_workspace.py`、`InstanceModels.swift` 与 `AccountDetector.swift` 同步区分新建的 `local.antigravity.instance2`–`instance7`（`antigravity-2`–`7` / `ag0002`–`ag0007` 凭据）与历史遗留的 `local.antigravity.second`–`seventh`（`antigravity-second`–`seventh`），确保创建、升级、清空工作空间、账号识别与销毁全链路兼容。
+- **持续支持官方 Antigravity `2.39.0` 与 Studio Bento 双主题**：
+  - 完整保留 `2.39.0`（`keyring_bypass_offset: 40414064`）、**Dark Obsidian** / **Light Frost** 双主题与发布后自动磁盘清理。
+
 ## v1.0.7 (Build 107) — 2026-12-09
 
 ### ✨ 新版本适配：完整支持 Antigravity 2.39.0

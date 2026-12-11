@@ -246,6 +246,77 @@ class CompatibilityTests(unittest.TestCase):
         self.assertEqual(upgrade_all.WORDS.get("Eleventh"), 11)
         self.assertEqual(upgrade_all.WORDS.get("Twelfth"), 12)
 
+    def test_create_instance_allows_index_two_and_rejects_index_one(self):
+        import create_instance
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory)
+            missing_src = root / "Missing.app"
+            missing_dest = root / "MissingApps"
+            with self.assertRaisesRegex(RuntimeError, "目前支持第 2 至 9999 个实例"):
+                create_instance.create(1, missing_src, missing_dest)
+            with self.assertRaisesRegex(RuntimeError, "来源应用或目标目录不存在"):
+                create_instance.create(2, missing_src, missing_dest)
+
+    def test_upgrade_all_build_scheme_matches_managed_and_legacy_bundles(self):
+        import shutil
+        import upgrade_all
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory)
+            source = root / "Antigravity.app"
+            (source / "Contents/Resources/bin").mkdir(parents=True)
+            (source / "Contents/Info.plist").write_bytes(plistlib.dumps({
+                "CFBundleURLTypes": [{"CFBundleURLSchemes": ["antigravity"]}],
+                "ElectronAsarIntegrity": {"Resources/app.asar": {"hash": "orig"}},
+            }))
+            (source / "Contents/Resources/app.asar").write_bytes(b"asar")
+            (source / "Contents/Resources/bin/language_server").write_bytes(
+                bytes.fromhex("900b40f9f1c301d13f0210eb")
+                + b"\x00\x00\x00\x00"
+                + b"jetski-standalone-oauth-token"
+                + b"https://antigravity.google/auth-success?app=%s"
+            )
+
+            def fake_run(*args, **kwargs):
+                if args and args[0] == "ditto":
+                    shutil.copytree(args[1], args[2])
+
+            with patch.dict(upgrade_all.KNOWN, {"9.9.9": {"asar": "a" * 64, "language_server": "b" * 64, "keyring_bypass_offset": 0}}), \
+                 patch("upgrade_all.run", side_effect=fake_run), \
+                 patch("upgrade_all.patch_asar", return_value="patched-asar-hash"), \
+                 patch("upgrade_all.sign_bundle"):
+                managed_target = root / "Managed.app"
+                managed_scheme = upgrade_all.build(
+                    source,
+                    managed_target,
+                    {
+                        "name": "Antigravity Second",
+                        "index": 2,
+                        "bundle": "local.antigravity.instance2",
+                        "profile": root / ".gemini-1",
+                        "key": b"ag0002-standalone-oauth-token",
+                    },
+                    "9.9.9",
+                    root / "sign-managed",
+                )
+                legacy_target = root / "Legacy.app"
+                legacy_scheme = upgrade_all.build(
+                    source,
+                    legacy_target,
+                    {
+                        "name": "Antigravity Second",
+                        "index": 2,
+                        "bundle": "local.antigravity.second",
+                        "profile": root / ".gemini-1",
+                        "key": b"second-standalone-oauth-token",
+                    },
+                    "9.9.9",
+                    root / "sign-legacy",
+                )
+
+            self.assertEqual(managed_scheme, "antigravity-2")
+            self.assertEqual(legacy_scheme, "antigravity-second")
+
 
 if __name__ == "__main__":
     unittest.main()

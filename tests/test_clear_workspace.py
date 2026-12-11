@@ -67,6 +67,20 @@ class ClearWorkspaceTests(unittest.TestCase):
                 self.clearer.clear(2, app)
         self.assertTrue((profile / "private.txt").exists())
 
+    def test_clear_managed_low_index_instance_workspace(self):
+        app, profile, window, logs, credential = self.instance(
+            2, "Second", "local.antigravity.instance2", "ag0002-standalone-oauth-token", True)
+        manifest = self.support / "instance-2.json"
+        record = json.loads(manifest.read_text())
+        record["login_verified"] = True
+        manifest.write_text(json.dumps(record))
+        self.clearer.clear(2, app)
+        self.assertTrue(profile.is_dir())
+        self.assertEqual(list(profile.iterdir()), [])
+        self.assertFalse(json.loads(manifest.read_text())["login_verified"])
+        for path in (app, window, logs, credential, manifest):
+            self.assertTrue(path.exists(), str(path))
+
 
 if __name__ == "__main__":
     unittest.main()

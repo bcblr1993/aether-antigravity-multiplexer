@@ -482,7 +482,7 @@ def ordinal_name(number):
 
 def create(index, source, destination):
     require(sys.platform == "darwin" and os.uname().machine == "arm64", "仅支持 Apple Silicon Mac")
-    require(8 <= index <= 9999, "目前支持第 8 至 9999 个实例")
+    require(2 <= index <= 9999, "目前支持第 2 至 9999 个实例")
     name = f"Antigravity {ordinal_name(index)}"
     scheme = f"antigravity-{index}"
     data_dir = f".gemini-{index - 1}"

@@ -21,13 +21,14 @@ class DestroyInstanceTests(unittest.TestCase):
         self.home.mkdir()
         self.destroyer = InstanceDestroyer(self.home, self.support, [self.apps], lambda: [])
 
-    def instance(self, index, word, bundle, key, manifest=False):
+    def instance(self, index, word, bundle, key, manifest=False, scheme=None):
         name = "Antigravity " + word
         app = self.apps / (name + ".app")
         (app / "Contents/Resources/bin").mkdir(parents=True)
+        resolved_scheme = scheme or ("antigravity-" + (str(index) if (bundle.startswith("local.antigravity.instance") or index >= 8) else word.lower()))
         (app / "Contents/Info.plist").write_bytes(plistlib.dumps({
             "CFBundleIdentifier": bundle, "CFBundleDisplayName": name,
-            "CFBundleURLTypes": [{"CFBundleURLSchemes": ["antigravity-" + (word.lower() if index < 8 else str(index))]}]}))
+            "CFBundleURLTypes": [{"CFBundleURLSchemes": [resolved_scheme]}]}))
         (app / "Contents/Resources/bin/language_server").write_bytes(key.encode())
         profile = self.home / f".gemini-{index - 1}"
         profile.mkdir()
@@ -64,6 +65,26 @@ class DestroyInstanceTests(unittest.TestCase):
         self.destroyer.destroy(8, selected[0])
         self.assertFalse(selected[0].exists())
         self.assertFalse(selected[1].exists())
+
+    def test_destroy_managed_low_index_instance_and_reject_missing_manifest_or_mismatch(self):
+        selected = self.instance(2, "Second", "local.antigravity.instance2", "ag0002-standalone-oauth-token", True)
+        name, count = self.destroyer.destroy(2, selected[0])
+        self.assertEqual((name, count), ("Antigravity Second", 6))
+        self.assertTrue(all(not path.exists() for path in selected))
+        self.assertFalse((self.support / "instance-2.json").exists())
+
+        unmanaged = self.instance(2, "Second", "local.antigravity.instance2", "ag0002-standalone-oauth-token", False)
+        with self.assertRaisesRegex(RuntimeError, "新实例缺少管理清单"):
+            self.destroyer.destroy(2, unmanaged[0])
+
+        (self.support / "instance-2.json").write_text(json.dumps({
+            "index": 2, "name": "Antigravity Second", "app": str(unmanaged[0]), "profile": str(unmanaged[1])}))
+        (unmanaged[0] / "Contents/Info.plist").write_bytes(plistlib.dumps({
+            "CFBundleIdentifier": "local.antigravity.instance2",
+            "CFBundleDisplayName": "Antigravity Second",
+            "CFBundleURLTypes": [{"CFBundleURLSchemes": ["antigravity-second"]}]}))
+        with self.assertRaisesRegex(RuntimeError, "实例登录回调与身份不一致"):
+            self.destroyer.destroy(2, unmanaged[0])
 
     def test_reject_running_or_shared_credential(self):
         selected = self.instance(2, "Second", "local.antigravity.second", "second-standalone-oauth-token")

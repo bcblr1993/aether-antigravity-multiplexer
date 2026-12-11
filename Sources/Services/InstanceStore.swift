@@ -169,7 +169,28 @@ final class InstanceStore: ObservableObject {
     }
 
     var canUpgrade: Bool { compatibility == "已支持本机版本" }
-    var nextAvailableIndex: Int { max(8, (instances.map(\.index).filter { $0 < 10_000 }.max() ?? 7) + 1) }
+    static func nextAvailableIndex(
+        usedIndices: Set<Int>,
+        homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser,
+        appRoots: [URL] = [
+            URL(fileURLWithPath: "/Applications"),
+            FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Applications")
+        ]
+    ) -> Int {
+        let fm = FileManager.default
+        for candidate in 2...9999 {
+            if usedIndices.contains(candidate) { continue }
+            if fm.fileExists(atPath: homeDirectory.appendingPathComponent(".gemini-\(candidate - 1)").path) { continue }
+            let appName = "Antigravity \(ordinalName(candidate)).app"
+            if appRoots.contains(where: { fm.fileExists(atPath: $0.appendingPathComponent(appName).path) }) { continue }
+            return candidate
+        }
+        return (usedIndices.max() ?? 1) + 1
+    }
+
+    var nextAvailableIndex: Int {
+        Self.nextAvailableIndex(usedIndices: Set(instances.map(\.index).filter { $0 >= 2 && $0 < 10_000 }))
+    }
 
     func alias(for item: ManagedInstance) -> String { aliases[item.id]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "" }
     func displayTitle(for item: ManagedInstance) -> String { let c = alias(for: item); return c.isEmpty ? item.name : c }
@@ -901,9 +922,10 @@ final class InstanceStore: ObservableObject {
 
     private func instanceIndex(forName name: String, bundle: String) -> Int {
         if bundle == "com.google.antigravity" { return 1 }
+        if bundle.hasPrefix("local.antigravity.instance"),
+           let value = Int(bundle.dropFirst("local.antigravity.instance".count)) { return value }
         for (word, value) in ordinalWords where name.contains(word) { return value }
         if let value = Int(name.replacingOccurrences(of: "Antigravity ", with: "")) { return value }
-        if let digits = bundle.components(separatedBy: "instance").last, let value = Int(digits) { return value }
         return 10_000
     }
 

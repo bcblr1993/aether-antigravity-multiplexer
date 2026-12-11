@@ -49,10 +49,13 @@ class InstanceDestroyer:
         info_path = app / "Contents/Info.plist"
         require(info_path.is_file() and not info_path.is_symlink(), "实例应用身份文件异常")
         info = plistlib.loads(info_path.read_bytes())
-        bundle = "local.antigravity." + (LEGACY[index] if index in LEGACY else f"instance{index}")
-        require(info.get("CFBundleIdentifier") == bundle and info.get("CFBundleDisplayName") == name,
+        actual_bundle = info.get("CFBundleIdentifier")
+        legacy_bundle = f"local.antigravity.{LEGACY[index]}" if index in LEGACY else None
+        managed_bundle = f"local.antigravity.instance{index}"
+        is_legacy = legacy_bundle is not None and actual_bundle == legacy_bundle
+        require((is_legacy or actual_bundle == managed_bundle) and info.get("CFBundleDisplayName") == name,
                 "应用身份与所选实例不一致")
-        scheme = "antigravity-" + (LEGACY[index] if index in LEGACY else str(index))
+        scheme = f"antigravity-{LEGACY[index]}" if is_legacy else f"antigravity-{index}"
         schemes = [value for item in info.get("CFBundleURLTypes", []) for value in item.get("CFBundleURLSchemes", [])]
         require(scheme in schemes, "实例登录回调与身份不一致")
         key = self._key(app)
@@ -72,7 +75,7 @@ class InstanceDestroyer:
                     record.get("app") == str(app) and record.get("profile") == str(profile),
                     "实例清单与磁盘路径不一致")
         else:
-            require(index in LEGACY, "新实例缺少管理清单，停止销毁")
+            require(is_legacy, "新实例缺少管理清单，停止销毁")
         for root in self.roots:
             if not root.is_dir():
                 continue

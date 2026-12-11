@@ -167,7 +167,7 @@ struct ManagedInstance: Identifiable, Hashable, Sendable {
     }
     var callbackScheme: String {
         if isOriginal { return "antigravity" }
-        if index >= 8 { return "antigravity-\(index)" }
+        if bundleID.hasPrefix("local.antigravity.instance") || index >= 8 { return "antigravity-\(index)" }
         let parts = name.split(separator: " ", maxSplits: 1)
         return parts.count > 1 ? "antigravity-\(parts[1].lowercased())" : "antigravity-\(index)"
     }

@@ -25,7 +25,7 @@ enum AccountDetector {
         if item.isOriginal || item.index == 1 {
             candidates.append("jetski-standalone-oauth-token")
         } else {
-            if let legacy = legacyTokenMap[item.index] { candidates.append(legacy) }
+            if !item.bundleID.hasPrefix("local.antigravity.instance"), let legacy = legacyTokenMap[item.index] { candidates.append(legacy) }
             candidates.append(String(format: "ag%04d-standalone-oauth-token", item.index))
         }
         let fm = FileManager.default

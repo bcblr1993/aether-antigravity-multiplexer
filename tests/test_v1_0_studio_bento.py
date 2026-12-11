@@ -69,22 +69,22 @@ class TestV100StudioBentoContract(unittest.TestCase):
 
     def test_2_version_info_plist_release_notes_and_build_script(self):
         plist_data = plistlib.loads((ROOT / "Info.plist").read_bytes())
-        self.assertEqual(plist_data.get("CFBundleShortVersionString"), "1.0.7")
-        self.assertEqual(plist_data.get("CFBundleVersion"), "107")
+        self.assertEqual(plist_data.get("CFBundleShortVersionString"), "1.0.8")
+        self.assertEqual(plist_data.get("CFBundleVersion"), "108")
 
         release_notes = (ROOT / "RELEASE_NOTES.md").read_text(encoding="utf-8")
         self.assertTrue(
-            release_notes.lstrip().startswith("## v1.0.7 (Build 107) — 2026-12-09"),
-            "RELEASE_NOTES.md must start with v1.0.7 (Build 107) — 2026-12-09 heading",
+            release_notes.lstrip().startswith("## v1.0.8 (Build 108) — 2026-12-11"),
+            "RELEASE_NOTES.md must start with v1.0.8 (Build 108) — 2026-12-11 heading",
         )
-        for keyword in ("2.39.0", "40414064", "Studio Bento", "Dark Obsidian", "Light Frost"):
-            self.assertIn(keyword, release_notes, f"RELEASE_NOTES.md missing key v1.0.7 summary topic: {keyword}")
+        for keyword in ("Antigravity Second", "2.39.0", "40414064", "Studio Bento", "Dark Obsidian", "Light Frost"):
+            self.assertIn(keyword, release_notes, f"RELEASE_NOTES.md missing key v1.0.8 summary topic: {keyword}")
 
         main_view = (SOURCES / "Views/MainView.swift").read_text(encoding="utf-8")
         self.assertIn('CFBundleShortVersionString', main_view)
-        self.assertIn('?? "1.0.7"', main_view)
+        self.assertIn('?? "1.0.8"', main_view)
         for rel_path, content in read_swift_files().items():
-            self.assertNotIn('?? "1.0.6"', content, f"Stale fallback version 1.0.6 in {rel_path}")
+            self.assertNotIn('?? "1.0.7"', content, f"Stale fallback version 1.0.7 in {rel_path}")
 
         build_sh = (ROOT / "build.sh").read_text(encoding="utf-8")
         self.assertNotIn("manage_backups.py", build_sh)
@@ -266,6 +266,23 @@ class TestV100StudioBentoContract(unittest.TestCase):
 
         app_entry = (SOURCES / "App/MultiplexerApp.swift").read_text(encoding="utf-8")
         self.assertIn(".throttle(", app_entry)
+
+    def test_8_start_from_second_instance_fix(self):
+        store = (SOURCES / "Services/InstanceStore.swift").read_text(encoding="utf-8")
+        self.assertNotIn("max(8,", store)
+        self.assertIn("static func nextAvailableIndex(", store)
+        self.assertIn("for candidate in 2...9999", store)
+        self.assertIn('bundle.hasPrefix("local.antigravity.instance")', store)
+
+        models = (SOURCES / "Models/InstanceModels.swift").read_text(encoding="utf-8")
+        self.assertIn('bundleID.hasPrefix("local.antigravity.instance")', models)
+
+        detector = (SOURCES / "Services/AccountDetector.swift").read_text(encoding="utf-8")
+        self.assertIn('!item.bundleID.hasPrefix("local.antigravity.instance")', detector)
+
+        create_py = (ROOT / "Resources/create_instance.py").read_text(encoding="utf-8")
+        self.assertIn("require(2 <= index <= 9999", create_py)
+        self.assertNotIn("require(8 <= index <= 9999", create_py)
 
 
 if __name__ == "__main__":

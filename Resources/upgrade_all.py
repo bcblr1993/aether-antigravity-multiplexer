@@ -81,7 +81,8 @@ def discover():
 def build(source, target, instance, version, signing_dir):
     name = instance["name"]
     index = instance["index"]
-    scheme = f"antigravity-{index}" if index >= 8 else f"antigravity-{name.split(' ', 1)[1].lower()}"
+    is_numbered = instance["bundle"] == f"local.antigravity.instance{index}" or index >= 8
+    scheme = f"antigravity-{index}" if is_numbered else f"antigravity-{name.split(' ', 1)[1].lower()}"
     old_url = b"https://antigravity.google/auth-success?app=%s"
     new_url = f"{scheme}://oauth-success?app=%s".encode()
     require(len(new_url) < len(old_url), f"回调 URL 无法适配：{name}")
