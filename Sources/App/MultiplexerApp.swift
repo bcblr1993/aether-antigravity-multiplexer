@@ -238,8 +238,7 @@ struct AntigravityMultiplexerApp: App {
         Window("Aether Antigravity Multiplexer", id: "main") {
             MainView(store: store, updaterController: updaterController)
         }
-        .windowStyle(.titleBar)
-        .windowToolbarStyle(.unifiedCompact)
+        .windowStyle(.hiddenTitleBar)
         .commands {
             CommandGroup(replacing: .newItem) {
                 Button("显示主窗口") {
@@ -249,6 +248,12 @@ struct AntigravityMultiplexerApp: App {
             }
             CommandGroup(after: .appInfo) {
                 Button("检查软件更新…") { updaterController.checkForUpdates(nil) }
+            }
+            CommandGroup(replacing: .appSettings) {
+                Button("设置…") {
+                    NotificationCenter.default.post(name: .openSettingsRequested, object: nil)
+                }
+                .keyboardShortcut(",", modifiers: .command)
             }
         }
     }

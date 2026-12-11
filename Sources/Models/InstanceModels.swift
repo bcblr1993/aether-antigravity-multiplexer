@@ -6,8 +6,8 @@ enum AppTheme: String, CaseIterable, Identifiable {
     var id: String { rawValue }
     var title: String {
         switch self {
-        case .dark: return "暗曜石"
-        case .light: return "纯净浅色"
+        case .dark: return "深色玻璃"
+        case .light: return "浅色"
         case .system: return "跟随系统"
         }
     }
@@ -25,6 +25,19 @@ enum AppTheme: String, CaseIterable, Identifiable {
         case .system: return nil
         }
     }
+}
+
+enum InstanceViewMode: String, CaseIterable, Identifiable {
+    case split, grid
+    var id: String { rawValue }
+    var title: String { self == .split ? "详情" : "网格" }
+    var symbol: String { self == .split ? "sidebar.left" : "square.grid.2x2" }
+}
+
+enum SidebarDestination: Hashable {
+    case all, running, activeTasks, unauthenticated, upgradable
+    case account(String)
+    case unauthenticatedAccounts
 }
 
 enum InstanceFilter: String, CaseIterable, Identifiable {
@@ -194,4 +207,5 @@ struct UpgradeRequest: Identifiable {
 extension Notification.Name {
     static let openMainWindowRequested = Notification.Name("openMainWindowRequested")
     static let openCreateInstanceRequested = Notification.Name("openCreateInstanceRequested")
+    static let openSettingsRequested = Notification.Name("openSettingsRequested")
 }

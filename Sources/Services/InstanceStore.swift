@@ -35,6 +35,9 @@ final class InstanceStore: ObservableObject {
     @Published var appTheme: AppTheme {
         didSet { UserDefaults.standard.set(appTheme.rawValue, forKey: "appTheme") }
     }
+    @Published var viewMode: InstanceViewMode {
+        didSet { UserDefaults.standard.set(viewMode.rawValue, forKey: "instanceViewMode") }
+    }
     @Published var maskAccountEmails: Bool {
         didSet { UserDefaults.standard.set(maskAccountEmails, forKey: "maskAccountEmails") }
     }
@@ -115,6 +118,7 @@ final class InstanceStore: ObservableObject {
         }
 
         self.appTheme = AppTheme(rawValue: defaults.string(forKey: "appTheme") ?? "") ?? .system
+        self.viewMode = InstanceViewMode(rawValue: defaults.string(forKey: "instanceViewMode") ?? "") ?? .split
         self.maskAccountEmails = defaults.object(forKey: "maskAccountEmails") as? Bool ?? false
         self.globalHotkeysEnabled = defaults.object(forKey: "globalHotkeysEnabled") as? Bool ?? true
         self.notificationsEnabled = defaults.object(forKey: "notificationsEnabled") as? Bool ?? true
@@ -158,6 +162,27 @@ final class InstanceStore: ObservableObject {
             if key.isEmpty || key == "已授权独立账号" { placeholders += 1 } else { seen.insert(key) }
         }
         return seen.count + placeholders
+    }
+
+    var accountGroups: [(email: String, count: Int)] {
+        var order: [String] = []
+        var displayByKey: [String: String] = [:]
+        var counts: [String: Int] = [:]
+        for item in instances {
+            guard let acct = accounts[item.id], acct.isLoggedIn else { continue }
+            let trimmed = acct.email.trimmingCharacters(in: .whitespacesAndNewlines)
+            let key = trimmed.lowercased()
+            guard !key.isEmpty, key != "已授权独立账号" else { continue }
+            if displayByKey[key] == nil {
+                order.append(key)
+                displayByKey[key] = trimmed
+            }
+            counts[key, default: 0] += 1
+        }
+        return order.compactMap { key in
+            guard let email = displayByKey[key], let count = counts[key] else { return nil }
+            return (email: email, count: count)
+        }
     }
 
     var pendingUpgrades: [ManagedInstance] {
