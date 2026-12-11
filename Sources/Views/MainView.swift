@@ -94,7 +94,7 @@ struct MainView: View {
                 }
             }
         }
-        .background(palette.windowBackground.ignoresSafeArea()).frame(minWidth: 980, minHeight: 660)
+        .background(palette.windowBackground.ignoresSafeArea()).frame(minWidth: 1040, minHeight: 660)
         .background(MainWindowAccessor()).preferredColorScheme(store.appTheme.colorScheme)
         .onAppear {
             store.openMainWindowHandler = { [openWindow] in openWindow(id: "main"); NSApp.activate(ignoringOtherApps: true) }
@@ -132,13 +132,17 @@ struct MainView: View {
     }
 
     private var unifiedToolbar: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 8) {
             HStack(spacing: 8) {
-                Text(toolbarTitle).font(.system(size: 15, weight: .semibold)).foregroundStyle(palette.primaryText).lineLimit(1)
+                Text(toolbarTitle).font(.system(size: 15, weight: .semibold)).foregroundStyle(palette.primaryText)
+                    .lineLimit(1).truncationMode(.middle)
                 Text("\(filteredInstances.count) 个").font(.system(size: 11, weight: .medium)).monospacedDigit().foregroundStyle(palette.secondaryText)
                     .padding(.horizontal, 8).frame(height: 20).background(Capsule(style: .continuous).fill(palette.pillBackground))
+                    .fixedSize(horizontal: true, vertical: false)
             }
-            Spacer(minLength: 8)
+            .frame(maxWidth: 220, alignment: .leading)
+            .fixedSize(horizontal: true, vertical: false)
+            Spacer(minLength: 6)
             HStack(spacing: 6) {
                 Image(systemName: "magnifyingglass").font(.system(size: 11.5)).foregroundStyle(palette.tertiaryText)
                 TextField("搜索实例、邮箱或工作区", text: $searchText).textFieldStyle(.plain).font(.system(size: 12))
@@ -146,9 +150,10 @@ struct MainView: View {
                     Button { searchText = "" } label: { Image(systemName: "xmark.circle.fill").font(.system(size: 11.5)).foregroundStyle(palette.tertiaryText) }.buttonStyle(.plain)
                 }
             }
-            .padding(.horizontal, 10).frame(width: 210, height: 28)
+            .padding(.horizontal, 10).frame(minWidth: 120, idealWidth: 170, maxWidth: 210, minHeight: 28, maxHeight: 28)
             .background(Capsule(style: .continuous).fill(palette.inputBackground))
             .overlay(Capsule(style: .continuous).strokeBorder(palette.hairline, lineWidth: 0.5))
+            .layoutPriority(0)
 
             HStack(spacing: 2) {
                 ForEach(InstanceViewMode.allCases) { mode in
@@ -162,18 +167,33 @@ struct MainView: View {
                 }
             }
             .padding(2).background(Capsule(style: .continuous).fill(palette.inputBackground)).overlay(Capsule(style: .continuous).strokeBorder(palette.hairline, lineWidth: 0.5))
+            .fixedSize(horizontal: true, vertical: false)
 
-            HStack(spacing: 8) {
+            HStack(spacing: 6) {
                 Button { store.maskAccountEmails.toggle() } label: { Image(systemName: store.maskAccountEmails ? "eye" : "eye.slash").font(.system(size: 12)) }
                     .buttonStyle(AppleButtonStyle(palette: palette, tone: .secondary, compact: true)).help(store.maskAccountEmails ? "显示完整邮箱" : "隐藏邮箱")
-                if store.visibleWindowCount > 0 { Button("收起 (\(store.visibleWindowCount))") { store.collapseAllToMonitorWall() }.buttonStyle(AppleButtonStyle(palette: palette, tone: .secondary, compact: true)) }
-                if store.runningCloneCount > 0 { Button("退出分身") { store.quitAllClones() }.buttonStyle(AppleButtonStyle(palette: palette, tone: .secondary, compact: true)) }
+                    .fixedSize(horizontal: true, vertical: false)
+                if store.visibleWindowCount > 0 {
+                    Button("收起 (\(store.visibleWindowCount))") { store.collapseAllToMonitorWall() }
+                        .buttonStyle(AppleButtonStyle(palette: palette, tone: .secondary, compact: true))
+                        .fixedSize(horizontal: true, vertical: false)
+                }
+                if store.runningCloneCount > 0 {
+                    Button("退出分身") { store.quitAllClones() }
+                        .buttonStyle(AppleButtonStyle(palette: palette, tone: .secondary, compact: true))
+                        .fixedSize(horizontal: true, vertical: false)
+                }
                 Button { showCreateSheet = true } label: {
                     HStack(spacing: 4) { Image(systemName: "plus").font(.system(size: 11.5, weight: .bold)); Text("新建实例") }
-                }.buttonStyle(AppleButtonStyle(palette: palette, tone: .primary, compact: true))
-            }.liquidGlassGroup(spacing: 8)
+                }
+                .buttonStyle(AppleButtonStyle(palette: palette, tone: .primary, compact: true))
+                .fixedSize(horizontal: true, vertical: false)
+            }
+            .fixedSize(horizontal: true, vertical: false)
+            .layoutPriority(1)
+            .liquidGlassGroup(spacing: 6)
         }
-        .padding(.horizontal, 18).frame(height: 54).background(palette.toolbarGlassTint)
+        .padding(.horizontal, 16).frame(height: 54).background(palette.toolbarGlassTint)
     }
 
     private var toolbarTitle: String {

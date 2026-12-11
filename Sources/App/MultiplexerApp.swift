@@ -238,6 +238,7 @@ struct AntigravityMultiplexerApp: App {
         Window("Aether Antigravity Multiplexer", id: "main") {
             MainView(store: store, updaterController: updaterController)
         }
+        .defaultSize(width: 1160, height: 780)
         .windowStyle(.hiddenTitleBar)
         .commands {
             CommandGroup(replacing: .newItem) {
