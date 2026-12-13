@@ -1,5 +1,13 @@
 [
   {
+    "version": "2.40.0",
+    "highlights": [
+      "同步适配官方 Antigravity 2.40.0（Apple Silicon）核心 app.asar 与 language_server 运行时，内置新增 certTrust.js 证书校验模块（共 94 个 dist 模块）。",
+      "管理器已完成官方 2.40.0 的 Google 签名（TeamIdentifier=EQHXZ8M8AV）、app.asar 与 language_server 指纹校验，并重新定位凭据隔离入口（keyring_bypass_offset: 30671712）。",
+      "完整支持基于官方 Antigravity 2.40.0 从 #02 起顺次创建新分身，以及将现有分身实例一键无损极速升级（跳过冗余备份直接覆盖）。"
+    ]
+  },
+  {
     "version": "2.39.0",
     "highlights": [
       "同步适配官方 Antigravity 2.39.0（Apple Silicon）核心 app.asar 与 language_server 运行时（保持 93 个内置 dist 模块结构）。",
