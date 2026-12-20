@@ -63,10 +63,12 @@ class InstanceDestroyer:
         window = self.home / "Library/Application Support" / name
         logs = self.home / "Library/Logs" / name
         credential = self.home / ".gemini" / key
+        credential_unified = self.home / ".gemini" / f"{key}-unified"
+        credential_unified_flag = self.home / ".gemini" / f"{key}-unified-session"
         manifest = self.support / f"instance-{index}.json"
         for path in (profile, window, logs):
             self._ordinary(path, True)
-        for path in (credential, manifest):
+        for path in (credential, credential_unified, credential_unified_flag, manifest):
             self._ordinary(path, False)
         require(profile.is_dir(), "独立账号数据目录缺失，请先手动检查")
         if manifest.exists():
@@ -85,7 +87,7 @@ class InstanceDestroyer:
                 server = other / "Contents/Resources/bin/language_server"
                 if server.is_file() and not server.is_symlink():
                     require(key.encode() not in server.read_bytes(), "登录文件仍被其他实例引用，停止销毁")
-        paths = [app, profile, window, logs, credential, manifest]
+        paths = [app, profile, window, logs, credential, credential_unified, credential_unified_flag, manifest]
         require(not any(line.strip().startswith(str(app) + "/Contents/") for line in self.process_list()),
                 "实例仍在运行；请先保存工作并退出该实例")
         return name, [path for path in paths if path.exists()]

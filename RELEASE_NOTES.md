@@ -1,3 +1,13 @@
+## v2.0.4 (Build 204) — 2026-12-20
+
+### ✨ 新版本适配：完整支持 Antigravity 2.42.0
+- **官方 Antigravity 2.42.0 兼容指纹与双槽位凭据隔离适配**：
+  - 已完成官方 Apple Silicon `2.42.0`（保持 `93` 个内置 `dist/` 模块结构）签名（`TeamIdentifier=EQHXZ8M8AV`）、`app.asar` 与 `language_server` SHA-256 指纹校验，并更新凭据隔离偏移（`keyring_bypass_offset: 31862464`）。
+  - 深度适配 `2.42.0` 新增的 `slottedTokenStorage`（`-unified` 与 `-unified-session`）双槽位 OAuth 凭据隔离、主应用与分身实时 **Google 账号** 登录态检测、分身自动更新桥接拦截以及销毁实例时的统一凭据清理。
+  - 完整支持基于官方 `2.42.0` 创建新分身（从 `#02` 顺次分配），以及将现有分身实例一键无损极速升级至 `2.42.0`。
+- **macOS 26 Tahoe 原生 Liquid Glass 体验延续**：
+  - 保留三栏悬浮玻璃架构、**Google 账号** 自动分组与 **浅色 / 深色玻璃 / 跟随系统** 外观切换，以及发布后自动清理构建临时产物机制。
+
 ## v2.0.3 (Build 203) — 2026-12-18
 
 ### ✨ 新版本适配：完整支持 Antigravity 2.41.3

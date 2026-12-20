@@ -62,9 +62,16 @@ class DestroyInstanceTests(unittest.TestCase):
     def test_destroy_managed_instance_without_credential_file(self):
         selected = self.instance(8, "Eighth", "local.antigravity.instance8", "ag0008-standalone-oauth-token", True)
         selected[4].unlink()
-        self.destroyer.destroy(8, selected[0])
+        unified_cred = self.home / ".gemini/ag0008-standalone-oauth-token-unified"
+        unified_flag = self.home / ".gemini/ag0008-standalone-oauth-token-unified-session"
+        unified_cred.write_text("unified-secret")
+        unified_flag.write_text("1")
+        name, count = self.destroyer.destroy(8, selected[0])
+        self.assertEqual((name, count), ("Antigravity Eighth", 7))
         self.assertFalse(selected[0].exists())
         self.assertFalse(selected[1].exists())
+        self.assertFalse(unified_cred.exists())
+        self.assertFalse(unified_flag.exists())
 
     def test_destroy_managed_low_index_instance_and_reject_missing_manifest_or_mismatch(self):
         selected = self.instance(2, "Second", "local.antigravity.instance2", "ag0002-standalone-oauth-token", True)

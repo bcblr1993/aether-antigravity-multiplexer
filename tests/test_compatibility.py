@@ -66,14 +66,16 @@ class CompatibilityTests(unittest.TestCase):
         self.assertIn("2.40.0", KNOWN)
         self.assertIn("2.41.1", KNOWN)
         self.assertIn("2.41.3", KNOWN)
-        entry = KNOWN["2.41.3"]
+        self.assertIn("2.42.0", KNOWN)
+        entry = KNOWN["2.42.0"]
         self.assertEqual(len(entry["asar"]), 64)
         self.assertEqual(len(entry["language_server"]), 64)
-        self.assertEqual(entry["keyring_bypass_offset"], 31174384)
+        self.assertEqual(entry["keyring_bypass_offset"], 31862464)
         notes = json.loads((pathlib.Path(__file__).resolve().parents[1] / "Resources/source_release_notes.json").read_text(encoding="utf-8"))
         self.assertTrue(any(item.get("version") == "2.40.0" and len(item.get("highlights", [])) >= 3 for item in notes))
         self.assertTrue(any(item.get("version") == "2.41.1" and len(item.get("highlights", [])) >= 3 for item in notes))
         self.assertTrue(any(item.get("version") == "2.41.3" and len(item.get("highlights", [])) >= 3 for item in notes))
+        self.assertTrue(any(item.get("version") == "2.42.0" and len(item.get("highlights", [])) >= 3 for item in notes))
 
     def test_patch_asar_enforces_single_window(self):
         import pathlib
@@ -321,6 +323,32 @@ class CompatibilityTests(unittest.TestCase):
 
             self.assertEqual(managed_scheme, "antigravity-2")
             self.assertEqual(legacy_scheme, "antigravity-second")
+
+    def test_replace_credential_namespace_supports_dual_slot_unified_tokens(self):
+        from create_instance import replace_credential_namespace
+        import upgrade_all
+
+        legacy_blob = bytearray(b"prefix:jetski-standalone-oauth-token:suffix")
+        patched_legacy = replace_credential_namespace(legacy_blob, b"ag0002-standalone-oauth-token", "cred")
+        self.assertEqual(bytes(patched_legacy), b"prefix:ag0002-standalone-oauth-token:suffix")
+
+        dual_blob = bytearray(b"a:jetski-standalone-oauth-token:b:jetski-standalone-oauth-token-unified:c")
+        patched_dual = replace_credential_namespace(dual_blob, b"fifthx-standalone-oauth-token", "cred")
+        self.assertEqual(
+            bytes(patched_dual),
+            b"a:fifthx-standalone-oauth-token:b:fifthx-standalone-oauth-token-unified:c",
+        )
+        discovered_keys = set(upgrade_all.KEY_PATTERN.findall(bytes(patched_dual))) - {b"jetski-standalone-oauth-token"}
+        self.assertEqual(discovered_keys, {b"fifthx-standalone-oauth-token"})
+
+        with self.assertRaisesRegex(RuntimeError, "源版本结构不匹配"):
+            replace_credential_namespace(bytearray(b"no-token-here"), b"ag0002-standalone-oauth-token", "cred")
+        with self.assertRaisesRegex(RuntimeError, "源版本结构不匹配"):
+            replace_credential_namespace(
+                bytearray(b"jetski-standalone-oauth-token|jetski-standalone-oauth-token"),
+                b"ag0002-standalone-oauth-token",
+                "cred",
+            )
 
 
 if __name__ == "__main__":

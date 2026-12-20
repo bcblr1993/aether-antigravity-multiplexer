@@ -72,22 +72,22 @@ class TestV200AppleNativeContract(unittest.TestCase):
 
     def test_2_version_info_plist_release_notes_and_build_script(self):
         plist_data = plistlib.loads((ROOT / "Info.plist").read_bytes())
-        self.assertEqual(plist_data.get("CFBundleShortVersionString"), "2.0.3")
-        self.assertEqual(plist_data.get("CFBundleVersion"), "203")
+        self.assertEqual(plist_data.get("CFBundleShortVersionString"), "2.0.4")
+        self.assertEqual(plist_data.get("CFBundleVersion"), "204")
 
         release_notes = (ROOT / "RELEASE_NOTES.md").read_text(encoding="utf-8")
         self.assertTrue(
-            release_notes.lstrip().startswith("## v2.0.3 (Build 203) — 2026-12-18"),
-            "RELEASE_NOTES.md must start with v2.0.3 (Build 203) — 2026-12-18 heading",
+            release_notes.lstrip().startswith("## v2.0.4 (Build 204) — 2026-12-20"),
+            "RELEASE_NOTES.md must start with v2.0.4 (Build 204) — 2026-12-20 heading",
         )
-        for keyword in ("2.41.3", "31174384", "Liquid Glass", "Google 账号", "深色玻璃"):
-            self.assertIn(keyword, release_notes, f"RELEASE_NOTES.md missing key v2.0.3 summary topic: {keyword}")
+        for keyword in ("2.42.0", "31862464", "Liquid Glass", "Google 账号", "深色玻璃"):
+            self.assertIn(keyword, release_notes, f"RELEASE_NOTES.md missing key v2.0.4 summary topic: {keyword}")
 
         main_view = (SOURCES / "Views/MainView.swift").read_text(encoding="utf-8")
         self.assertIn("CFBundleShortVersionString", main_view)
-        self.assertIn('?? "2.0.3"', main_view)
+        self.assertIn('?? "2.0.4"', main_view)
         for rel_path, content in read_swift_files().items():
-            self.assertNotIn('?? "2.0.2"', content, f"Stale fallback version 2.0.2 in {rel_path}")
+            self.assertNotIn('?? "2.0.3"', content, f"Stale fallback version 2.0.3 in {rel_path}")
 
         build_sh = (ROOT / "build.sh").read_text(encoding="utf-8")
         self.assertNotIn("manage_backups.py", build_sh)
@@ -181,7 +181,7 @@ class TestV200AppleNativeContract(unittest.TestCase):
 
     def test_5_realtime_google_account_detection_contract(self):
         detector = (SOURCES / "Services/AccountDetector.swift").read_text(encoding="utf-8")
-        for token in ("AccountDetector", "agy.onboarding.lastLoginUsername", "jetski.onboarding.lastLoginUsername", "google_accounts.json", "-standalone-oauth-token", "jetski-standalone-oauth-token", "func maskEmail("):
+        for token in ("AccountDetector", "agy.onboarding.lastLoginUsername", "jetski.onboarding.lastLoginUsername", "google_accounts.json", "-standalone-oauth-token", "jetski-standalone-oauth-token", "jetski-standalone-oauth-token-unified", "antigravity-unified", "func maskEmail("):
             self.assertIn(token, detector)
 
         store = (SOURCES / "Services/InstanceStore.swift").read_text(encoding="utf-8")

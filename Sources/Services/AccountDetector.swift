@@ -24,9 +24,15 @@ enum AccountDetector {
         var candidates: [String] = []
         if item.isOriginal || item.index == 1 {
             candidates.append("jetski-standalone-oauth-token")
+            candidates.append("jetski-standalone-oauth-token-unified")
         } else {
-            if !item.bundleID.hasPrefix("local.antigravity.instance"), let legacy = legacyTokenMap[item.index] { candidates.append(legacy) }
-            candidates.append(String(format: "ag%04d-standalone-oauth-token", item.index))
+            if !item.bundleID.hasPrefix("local.antigravity.instance"), let legacy = legacyTokenMap[item.index] {
+                candidates.append(legacy)
+                candidates.append("\(legacy)-unified")
+            }
+            let managedKey = String(format: "ag%04d-standalone-oauth-token", item.index)
+            candidates.append(managedKey)
+            candidates.append("\(managedKey)-unified")
         }
         let fm = FileManager.default
         if candidates.contains(where: { file in
@@ -54,15 +60,20 @@ enum AccountDetector {
 
     /// Queries macOS Keychain attributes only (never reads secret data) to avoid triggering password prompts.
     private static func hasOriginalKeychainCredential() -> Bool {
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: "gemini",
-            kSecAttrAccount as String: "antigravity",
-            kSecReturnAttributes as String: true,
-            kSecMatchLimit as String: kSecMatchLimitOne,
-        ]
-        var result: CFTypeRef?
-        return SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess
+        for account in ["antigravity", "antigravity-unified"] {
+            let query: [String: Any] = [
+                kSecClass as String: kSecClassGenericPassword,
+                kSecAttrService as String: "gemini",
+                kSecAttrAccount as String: account,
+                kSecReturnAttributes as String: true,
+                kSecMatchLimit as String: kSecMatchLimitOne,
+            ]
+            var result: CFTypeRef?
+            if SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess {
+                return true
+            }
+        }
+        return false
     }
 
     static func detect(for item: ManagedInstance, homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser) -> InstanceAccountInfo {

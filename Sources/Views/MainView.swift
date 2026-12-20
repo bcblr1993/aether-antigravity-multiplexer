@@ -41,7 +41,7 @@ struct MainView: View {
     @State private var consoleExpanded = true
     @State private var autoCheckUpdates = true
 
-    private var appVersion: String { Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "2.0.3" }
+    private var appVersion: String { Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "2.0.4" }
     private var palette: TahoePalette { TahoePalette.resolve(theme: store.appTheme, systemScheme: systemScheme) }
     private var upgradableIDSet: Set<String> { Set(store.pendingUpgrades.map(\.id)) }
 

@@ -58,6 +58,15 @@ def replace_once(data, old, new, label):
     return data.replace(old, new)
 
 
+def replace_credential_namespace(data, key_name, label):
+    base_token = b"jetski-standalone-oauth-token"
+    unified_token = b"jetski-standalone-oauth-token-unified"
+    unified_count = data.count(unified_token)
+    standalone_count = data.count(base_token) - unified_count
+    require(standalone_count == 1 and unified_count in (0, 1), f"源版本结构不匹配：{label}")
+    return data.replace(base_token, key_name)
+
+
 def patch_asar(source, target, name, data_dir, scheme):
     original = source.read_bytes()
     lengths = struct.unpack_from("<4I", original, 0)
@@ -247,6 +256,14 @@ def patch_asar(source, target, name, data_dir, scheme):
             content = replace_once(content, "function initAutoUpdater(isHeadless, settingsService) {",
                                    "function initAutoUpdater(isHeadless, settingsService) {\n    return; // Update through the manager after compatibility checks.",
                                    "updater")
+            if "function checkForUpdates(isManual = false) {" in content:
+                content = replace_once(content, "function checkForUpdates(isManual = false) {",
+                                       "function checkForUpdates(isManual = false) {\n    if (!updaterInitialized) return;",
+                                       "updater checkForUpdates")
+            if "function applyHostUpdate() {" in content:
+                content = replace_once(content, "function applyHostUpdate() {",
+                                       "function applyHostUpdate() {\n    if (!updaterInitialized) return false;",
+                                       "updater applyHostUpdate")
         return content
 
     def walk(node, prefix=""):
@@ -354,76 +371,21 @@ def needs_local_network_patch(app, bundle_id=None):
     plist_path = app / "Contents/Info.plist"
     if not plist_path.is_file():
         return False
-
-
-def needs_patch_refresh(app):
-    plist_path = app / "Contents/Info.plist"
-    if not plist_path.is_file():
-        return False
-    info = plistlib.loads(plist_path.read_bytes())
-    bid = info.get("CFBundleIdentifier", "")
-    if not bid.startswith("local.antigravity."):
-        return False
-    return int(info.get("AetherPatchVersion", 0) or 0) < PATCH_VERSION
     info = plistlib.loads(plist_path.read_bytes())
     bid = bundle_id or info.get("CFBundleIdentifier", "")
     if not bid.startswith("local.antigravity."):
         return False
-
-
-def needs_patch_refresh(app):
-    plist_path = app / "Contents/Info.plist"
-    if not plist_path.is_file():
-        return False
-    info = plistlib.loads(plist_path.read_bytes())
-    bid = info.get("CFBundleIdentifier", "")
-    if not bid.startswith("local.antigravity."):
-        return False
-    return int(info.get("AetherPatchVersion", 0) or 0) < PATCH_VERSION
     if "NSLocalNetworkUsageDescription" not in info:
         return True
     exe = app / "Contents/MacOS/Antigravity"
     if not exe.is_file():
         return False
-
-
-def needs_patch_refresh(app):
-    plist_path = app / "Contents/Info.plist"
-    if not plist_path.is_file():
-        return False
-    info = plistlib.loads(plist_path.read_bytes())
-    bid = info.get("CFBundleIdentifier", "")
-    if not bid.startswith("local.antigravity."):
-        return False
-    return int(info.get("AetherPatchVersion", 0) or 0) < PATCH_VERSION
     data = exe.read_bytes()
     if len(data) < 32:
         return False
-
-
-def needs_patch_refresh(app):
-    plist_path = app / "Contents/Info.plist"
-    if not plist_path.is_file():
-        return False
-    info = plistlib.loads(plist_path.read_bytes())
-    bid = info.get("CFBundleIdentifier", "")
-    if not bid.startswith("local.antigravity."):
-        return False
-    return int(info.get("AetherPatchVersion", 0) or 0) < PATCH_VERSION
     magic, _, _, _, ncmds, sizeofcmds, _, _ = struct.unpack_from("<8I", data, 0)
     if magic != 0xFEEDFACF:
         return False
-
-
-def needs_patch_refresh(app):
-    plist_path = app / "Contents/Info.plist"
-    if not plist_path.is_file():
-        return False
-    info = plistlib.loads(plist_path.read_bytes())
-    bid = info.get("CFBundleIdentifier", "")
-    if not bid.startswith("local.antigravity."):
-        return False
-    return int(info.get("AetherPatchVersion", 0) or 0) < PATCH_VERSION
     expected_uuid = uuid.uuid5(uuid.NAMESPACE_DNS, bid).bytes
     offset = 32
     end = min(32 + sizeofcmds, len(data))
@@ -536,7 +498,7 @@ def create(index, source, destination):
         require(server[position:position + 12] == bytes.fromhex("900b40f9f1c301d13f0210eb"),
                 "此版本凭据存储位置与已验证适配器不符")
         server[position:position + 16] = struct.pack("<4I", 0xd2800020, 0xaa1f03e1, 0xaa1f03e2, 0xd65f03c0)
-        server = replace_once(server, b"jetski-standalone-oauth-token", key_name, "credential namespace")
+        server = replace_credential_namespace(server, key_name, "credential namespace")
         server = replace_once(server, old_url, new_url, "OAuth callback URL")
         server_path.write_bytes(server)
         print("隔离完成；正在签名并验证", flush=True)

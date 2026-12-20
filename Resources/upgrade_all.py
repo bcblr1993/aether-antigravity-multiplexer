@@ -16,7 +16,7 @@ import time
 from datetime import datetime
 
 from create_instance import (APP_SUPPORT, KNOWN, PATCH_VERSION, digest, needs_local_network_patch, needs_patch_refresh,
-                             patch_asar, patch_macho_uuid, replace_once, require, run, sign_bundle, operation_lock)
+                             patch_asar, patch_macho_uuid, replace_credential_namespace, replace_once, require, run, sign_bundle, operation_lock)
 
 KEY_PATTERN = re.compile(rb"[a-z0-9-]{6}-standalone-oauth-token")
 WORDS = {
@@ -108,7 +108,7 @@ def build(source, target, instance, version, signing_dir):
     require(server[at:at + 12] == bytes.fromhex("900b40f9f1c301d13f0210eb"),
             f"凭据存储结构不匹配：{name}")
     server[at:at + 16] = struct.pack("<4I", 0xd2800020, 0xaa1f03e1, 0xaa1f03e2, 0xd65f03c0)
-    server = replace_once(server, b"jetski-standalone-oauth-token", instance["key"], "credential key")
+    server = replace_credential_namespace(server, instance["key"], "credential key")
     server = replace_once(server, old_url, new_url, "callback URL")
     server_path.write_bytes(server)
     sign_bundle(target, name, instance["bundle"], signing_dir)
