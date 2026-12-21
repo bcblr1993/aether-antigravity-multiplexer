@@ -7,6 +7,7 @@ struct InstanceListRow: View {
     let palette: TahoePalette
     let isSelected, canUpgrade: Bool
     let onSelect: () -> Void
+    let onOpen: () -> Void
 
     @State private var isHovered = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -18,56 +19,68 @@ struct InstanceListRow: View {
     private var isActiveTask: Bool { item.running && (activity.state == .runningTask || activity.state == .needsAttention) }
 
     var body: some View {
-        Button(action: onSelect) {
-            HStack(spacing: 11) {
-                SquircleInstanceIcon(
-                    item: item,
-                    statusColor: palette.statusColor(running: item.running, state: activity.state),
-                    cutoutBackground: palette.windowBackground,
-                    palette: palette,
-                    size: 36,
-                    isActiveTask: isActiveTask,
-                    animationStyle: appearance.animationStyle
-                )
-                VStack(alignment: .leading, spacing: 2.5) {
-                    HStack(spacing: 6) {
-                        Text(store.displayTitle(for: item)).font(.system(size: 13, weight: .semibold)).foregroundStyle(palette.primaryText).lineLimit(1)
-                        Spacer(minLength: 4)
-                        if canUpgrade {
-                            Text("↑").font(.system(size: 9.5, weight: .bold)).foregroundStyle(palette.sysOrange)
-                                .padding(.horizontal, 5).frame(height: 15)
-                                .background(palette.sysOrange.opacity(0.14), in: RoundedRectangle(cornerRadius: AetherVisual.badgeRadius, style: .continuous))
-                        }
-                        Text(item.running ? metric.cpuLabel : "v\(item.version)")
-                            .font(.system(size: 10.5, design: .monospaced)).monospacedDigit().foregroundStyle(palette.tertiaryText)
+        HStack(spacing: 11) {
+            SquircleInstanceIcon(
+                item: item,
+                statusColor: palette.statusColor(running: item.running, state: activity.state),
+                cutoutBackground: palette.windowBackground,
+                palette: palette,
+                size: 36,
+                isActiveTask: isActiveTask,
+                animationStyle: appearance.animationStyle
+            )
+            VStack(alignment: .leading, spacing: 2.5) {
+                HStack(spacing: 6) {
+                    Text(store.displayTitle(for: item)).font(.system(size: 13, weight: .semibold)).foregroundStyle(palette.primaryText).lineLimit(1)
+                    Spacer(minLength: 4)
+                    if canUpgrade {
+                        Text("↑").font(.system(size: 9.5, weight: .bold)).foregroundStyle(palette.sysOrange)
+                            .padding(.horizontal, 5).frame(height: 15)
+                            .background(palette.sysOrange.opacity(0.14), in: RoundedRectangle(cornerRadius: AetherVisual.badgeRadius, style: .continuous))
                     }
-                    HStack(spacing: 5) {
-                        Text(account.isLoggedIn ? account.displayEmail(masked: store.maskAccountEmails) : "未登录")
-                            .font(.system(size: 11, design: .monospaced))
-                            .foregroundStyle(account.isLoggedIn ? palette.secondaryText : palette.sysOrange)
-                            .lineLimit(1).truncationMode(.middle)
-                        if dupCount > 1 {
-                            Text("同号").font(.system(size: 9.5, weight: .semibold)).foregroundStyle(palette.sysOrange)
-                                .padding(.horizontal, 4.5).frame(height: 15)
-                                .background(palette.sysOrange.opacity(0.14), in: RoundedRectangle(cornerRadius: AetherVisual.badgeRadius, style: .continuous))
-                        }
-                    }
-                    Text("\(activity.workspace.isEmpty ? item.profile : activity.workspace) · \(item.running ? (item.isHidden ? "\(activity.state.label) · 已收起" : activity.state.label) : "未启动")")
-                        .font(.system(size: 11)).foregroundStyle(palette.tertiaryText).lineLimit(1)
+                    Text(item.running ? metric.cpuLabel : "v\(item.version)")
+                        .font(.system(size: 10.5, design: .monospaced)).monospacedDigit().foregroundStyle(palette.tertiaryText)
                 }
+                HStack(spacing: 5) {
+                    Text(account.isLoggedIn ? account.displayEmail(masked: store.maskAccountEmails) : "未登录")
+                        .font(.system(size: 11, design: .monospaced))
+                        .foregroundStyle(account.isLoggedIn ? palette.secondaryText : palette.sysOrange)
+                        .lineLimit(1).truncationMode(.middle)
+                    if dupCount > 1 {
+                        Text("同号").font(.system(size: 9.5, weight: .semibold)).foregroundStyle(palette.sysOrange)
+                            .padding(.horizontal, 4.5).frame(height: 15)
+                            .background(palette.sysOrange.opacity(0.14), in: RoundedRectangle(cornerRadius: AetherVisual.badgeRadius, style: .continuous))
+                    }
+                }
+                Text("\(activity.workspace.isEmpty ? item.profile : activity.workspace) · \(item.running ? (item.isHidden ? "\(activity.state.label) · 已收起" : activity.state.label) : "未启动")")
+                    .font(.system(size: 11)).foregroundStyle(palette.tertiaryText).lineLimit(1)
             }
-            .padding(.horizontal, 10).padding(.vertical, 8)
-            .background(
-                RoundedRectangle(cornerRadius: AetherVisual.cardRadius, style: .continuous)
-                    .fill(isSelected ? palette.instrumentChipSelected : (isHovered ? palette.interactiveRowHoverFill : Color.clear))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: AetherVisual.cardRadius, style: .continuous)
-                    .strokeBorder(isSelected ? palette.instrumentChipSelectedStroke : (isHovered ? palette.interactiveRowHoverStroke : Color.clear), lineWidth: 0.5)
-            )
-            .contentShape(Rectangle())
         }
-        .buttonStyle(AetherPressableButtonStyle())
+        .padding(.horizontal, 10).padding(.vertical, 8)
+        .background(
+            RoundedRectangle(cornerRadius: AetherVisual.cardRadius, style: .continuous)
+                .fill(isSelected ? palette.instrumentChipSelected : (isHovered ? palette.interactiveRowHoverFill : Color.clear))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: AetherVisual.cardRadius, style: .continuous)
+                .strokeBorder(isSelected ? palette.instrumentChipSelectedStroke : (isHovered ? palette.interactiveRowHoverStroke : Color.clear), lineWidth: 0.5)
+        )
+        .contentShape(Rectangle())
+        .onTapGesture(count: 2) {
+            onSelect()
+            onOpen()
+        }
+        .simultaneousGesture(
+            TapGesture(count: 1).onEnded {
+                onSelect()
+            }
+        )
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction(named: "调出窗口") {
+            onSelect()
+            onOpen()
+        }
         .animation(reduceMotion ? nil : AetherVisual.pressFeedback, value: isHovered)
         .onHover { isHovered = $0 }
     }

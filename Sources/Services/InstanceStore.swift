@@ -65,6 +65,7 @@ final class InstanceStore: ObservableObject {
     @Published var operationStage: String = ""
     @Published var output: String = ""
     @Published var error: String? = nil
+    @Published var activeInstanceBundleID: String?
 
     var openMainWindowHandler: (() -> Void)?
 
@@ -630,6 +631,7 @@ final class InstanceStore: ObservableObject {
            !openBundles.contains(lastFront), updated.first(where: { $0.bundleID == lastFront })?.running == true {
             let recentlyOpened = lastOpenTime[lastFront].map { Date().timeIntervalSince($0) < 3.0 } ?? false
             lastFrontmostAntigravityBundle = nil
+            activeInstanceBundleID = nil
             if !recentlyOpened { bringMonitorWallToFront() }
         }
         lastOpenWindowBundles = openBundles
@@ -637,6 +639,7 @@ final class InstanceStore: ObservableObject {
         if let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier,
            front == "com.google.antigravity" || front.hasPrefix("local.antigravity.") {
             lastFrontmostAntigravityBundle = front
+            if activeInstanceBundleID != front { activeInstanceBundleID = front }
         }
         refreshTelemetry()
     }
@@ -749,6 +752,7 @@ final class InstanceStore: ObservableObject {
         lastOpenTime[item.id] = now
         syncAppStorageSettings(for: [item])
         lastFrontmostAntigravityBundle = item.bundleID
+        activeInstanceBundleID = item.bundleID
 
         if let app = runningApplication(bundleID: item.bundleID, path: item.path) {
             _ = app.unhide()
@@ -812,6 +816,7 @@ final class InstanceStore: ObservableObject {
             await MainActor.run { [weak self] in self?.refreshRunningStates() }
         }
         lastFrontmostAntigravityBundle = nil
+        activeInstanceBundleID = nil
         bringMonitorWallToFront()
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { self.refreshRunningStates() }
     }

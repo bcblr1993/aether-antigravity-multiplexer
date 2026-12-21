@@ -15,16 +15,12 @@ private struct MainWindowAccessor: NSViewRepresentable {
 
     func makeNSView(context: Context) -> NSView {
         let view = NSView()
-        DispatchQueue.main.async {
-            if let window = view.window { configure(window) }
-        }
+        DispatchQueue.main.async { if let window = view.window { configure(window) } }
         return view
     }
 
     func updateNSView(_ nsView: NSView, context: Context) {
-        DispatchQueue.main.async {
-            if let window = nsView.window { configure(window) }
-        }
+        DispatchQueue.main.async { if let window = nsView.window { configure(window) } }
     }
 
     private func configure(_ window: NSWindow) {
@@ -34,11 +30,9 @@ private struct MainWindowAccessor: NSViewRepresentable {
         window.titleVisibility = .hidden
         window.styleMask.insert(.fullSizeContentView)
         window.isMovableByWindowBackground = false
-        if window.appearance != nsAppearance {
-            window.appearance = nsAppearance
-        }
-        let allowTransparency = transparency > 0.001 && !NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
-        if allowTransparency {
+        window.minSize = NSSize(width: 1040, height: 660)
+        if window.appearance != nsAppearance { window.appearance = nsAppearance }
+        if transparency > 0.001 && !NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency {
             window.isOpaque = false
             window.backgroundColor = .clear
         } else {
@@ -70,7 +64,7 @@ struct MainView: View {
     @State private var consoleExpanded = true
     @State private var autoCheckUpdates = true
 
-    private var appVersion: String { Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "3.1.0" }
+    private var appVersion: String { Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "3.2.0" }
     private var palette: TahoePalette {
         appearance.resolvePalette(systemScheme: systemScheme)
     }
@@ -110,18 +104,19 @@ struct MainView: View {
             InstanceSidebarView(
                 store: store, appearance: appearance, palette: palette, appVersion: appVersion, selection: $sidebarSelection,
                 onUpgradeAll: { upgradeRequest = UpgradeRequest(instances: store.pendingUpgrades, force: false) },
-                onOpenSettings: { autoCheckUpdates = updaterController.updater.automaticallyChecksForUpdates; showSettingsSheet = true }
+                onOpenSettings: {
+                    if appearance.isMiniMode { appearance.isMiniMode = false }
+                    autoCheckUpdates = updaterController.updater.automaticallyChecksForUpdates
+                    showSettingsSheet = true
+                }
             )
             VStack(spacing: 0) {
                 unifiedToolbar
                 AetherInstrumentHairline(color: palette.hairline)
                 ZStack(alignment: .bottom) {
                     Group {
-                        if store.viewMode == .split {
-                            splitWorkspace.transition(.opacity)
-                        } else {
-                            galleryGridWorkspace.transition(.opacity)
-                        }
+                        if store.viewMode == .split { splitWorkspace.transition(.opacity) }
+                        else { galleryGridWorkspace.transition(.opacity) }
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .animation(AetherVisual.anim(AetherVisual.pageFade, reduceMotion: reduceMotion, style: appearance.animationStyle), value: store.viewMode)
@@ -133,26 +128,21 @@ struct MainView: View {
             }
         }
         .background(
-            AetherWindowBackdropView(
-                colorStudy: appearance.colorStudySnapshot,
-                transparency: appearance.windowTransparency,
-                isDark: palette.isDark
-            )
-            .ignoresSafeArea()
+            AetherWindowBackdropView(colorStudy: appearance.colorStudySnapshot, transparency: appearance.windowTransparency, isDark: palette.isDark)
+                .ignoresSafeArea()
         )
         .frame(minWidth: 1040, minHeight: 660)
         .background(
             MainWindowAccessor(
-                transparency: appearance.windowTransparency,
-                colorStudy: appearance.colorStudySnapshot,
-                isDark: palette.isDark,
-                nsAppearance: appearance.resolvedNSAppearance
+                transparency: appearance.windowTransparency, colorStudy: appearance.colorStudySnapshot,
+                isDark: palette.isDark, nsAppearance: appearance.resolvedNSAppearance
             )
         )
         .preferredColorScheme(appearance.appTheme.colorScheme)
         .onAppear {
             store.openMainWindowHandler = { [openWindow] in openWindow(id: "main"); NSApp.activate(ignoringOtherApps: true) }
             StatusBarController.shared.bind(store: store, updaterController: updaterController)
+            MiniDialPanelController.shared.bind(store: store, appearance: appearance)
             autoCheckUpdates = updaterController.updater.automaticallyChecksForUpdates
             store.refresh()
             if selectedInstanceID == nil { selectedInstanceID = store.instances.first?.id }
@@ -168,8 +158,15 @@ struct MainView: View {
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: .openMainWindowRequested)) { _ in openWindow(id: "main"); NSApp.activate(ignoringOtherApps: true) }
-        .onReceive(NotificationCenter.default.publisher(for: .openCreateInstanceRequested)) { _ in showCreateSheet = true }
-        .onReceive(NotificationCenter.default.publisher(for: .openSettingsRequested)) { _ in autoCheckUpdates = updaterController.updater.automaticallyChecksForUpdates; showSettingsSheet = true }
+        .onReceive(NotificationCenter.default.publisher(for: .openCreateInstanceRequested)) { _ in
+            if appearance.isMiniMode { StatusBarController.shared.openMainWindowAction() }
+            showCreateSheet = true
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .openSettingsRequested)) { _ in
+            if appearance.isMiniMode { StatusBarController.shared.openMainWindowAction() }
+            autoCheckUpdates = updaterController.updater.automaticallyChecksForUpdates
+            showSettingsSheet = true
+        }
         .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didLaunchApplicationNotification)) { store.handleWorkspaceNotification($0) }
         .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didTerminateApplicationNotification)) { store.handleWorkspaceNotification($0) }
         .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didActivateApplicationNotification)) { store.handleWorkspaceNotification($0) }
@@ -266,6 +263,12 @@ struct MainView: View {
             .fixedSize(horizontal: true, vertical: false)
 
             HStack(spacing: 6) {
+                Button { appearance.isMiniMode = true } label: {
+                    HStack(spacing: 4) { Image(systemName: "pip.enter").font(.system(size: 11)); Text("迷你") }
+                }
+                .buttonStyle(AppleButtonStyle(palette: palette, tone: .secondary, compact: true))
+                .help("切换到迷你快速切换模式 (⌘⇧M)")
+                .fixedSize(horizontal: true, vertical: false)
                 Button { store.maskAccountEmails.toggle() } label: { Image(systemName: store.maskAccountEmails ? "eye" : "eye.slash").font(.system(size: 11.5)) }
                     .buttonStyle(AppleButtonStyle(palette: palette, tone: .secondary, compact: true)).help(store.maskAccountEmails ? "显示完整邮箱" : "隐藏邮箱")
                     .fixedSize(horizontal: true, vertical: false)
@@ -316,12 +319,16 @@ struct MainView: View {
                             InstanceListRow(
                                 item: item, store: store, appearance: appearance, palette: palette,
                                 isSelected: selectedInstance?.id == item.id,
-                                canUpgrade: store.canUpgrade && upgradableIDSet.contains(item.id)
-                            ) {
-                                withAnimation(AetherVisual.anim(AetherVisual.quickFade, reduceMotion: reduceMotion, style: appearance.animationStyle)) {
-                                    selectedInstanceID = item.id
+                                canUpgrade: store.canUpgrade && upgradableIDSet.contains(item.id),
+                                onSelect: {
+                                    withAnimation(AetherVisual.anim(AetherVisual.quickFade, reduceMotion: reduceMotion, style: appearance.animationStyle)) {
+                                        selectedInstanceID = item.id
+                                    }
+                                },
+                                onOpen: {
+                                    store.open(item)
                                 }
-                            }
+                            )
                         }
                     }.padding(8).padding(.bottom, (store.busy || !store.output.isEmpty) ? 56 : 12)
                 }

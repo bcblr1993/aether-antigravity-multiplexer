@@ -62,6 +62,20 @@ final class AppearanceStore: ObservableObject {
         }
     }
 
+    @Published var isMiniMode: Bool {
+        didSet {
+            guard oldValue != isMiniMode else { return }
+            UserDefaults.standard.set(isMiniMode, forKey: "aetherIsMiniMode")
+        }
+    }
+
+    @Published var miniAlwaysOnTop: Bool {
+        didSet {
+            guard oldValue != miniAlwaysOnTop else { return }
+            UserDefaults.standard.set(miniAlwaysOnTop, forKey: "aetherMiniAlwaysOnTop")
+        }
+    }
+
     private var positionPersistTask: Task<Void, Never>?
     private var transparencyPersistTask: Task<Void, Never>?
 
@@ -80,6 +94,8 @@ final class AppearanceStore: ObservableObject {
             self.windowTransparency = 0.35
         }
         self.animationStyle = AnimationStyle(rawValue: defaults.string(forKey: "animationStyle") ?? "") ?? .vivid
+        self.isMiniMode = defaults.object(forKey: "aetherIsMiniMode") as? Bool ?? false
+        self.miniAlwaysOnTop = defaults.object(forKey: "aetherMiniAlwaysOnTop") as? Bool ?? true
         applyApplicationAppearance()
     }
 

@@ -111,6 +111,7 @@ final class StatusBarController: NSObject, NSMenuDelegate {
 
         menu.addItem(.separator())
         menu.addItem(makeItem(title: "打开主窗口", action: #selector(openMainWindowAction)))
+        menu.addItem(makeItem(title: AppearanceStore.shared.isMiniMode ? "展开完整窗口" : "切换到迷你模式", action: #selector(toggleMiniModeAction)))
         menu.addItem(makeItem(title: "检查软件更新…", action: #selector(checkForUpdatesAction)))
         menu.addItem(makeItem(title: "退出管理器", action: #selector(quitAppAction), keyEquivalent: "q"))
     }
@@ -149,6 +150,7 @@ final class StatusBarController: NSObject, NSMenuDelegate {
     @objc func quitAllClonesAction() { store?.quitAllClones() }
 
     @objc func openMainWindowAction() {
+        if AppearanceStore.shared.isMiniMode { AppearanceStore.shared.isMiniMode = false }
         for window in NSApp.windows where !(window is NSPanel) && !window.isSheet && window.canBecomeMain {
             window.makeKeyAndOrderFront(nil)
             NSApp.activate(ignoringOtherApps: true)
@@ -162,6 +164,11 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         }
     }
 
+    @objc func toggleMiniModeAction() {
+        AppearanceStore.shared.isMiniMode.toggle()
+        if !AppearanceStore.shared.isMiniMode { openMainWindowAction() }
+    }
+
     @objc func checkForUpdatesAction() {
         NSApp.activate(ignoringOtherApps: true)
         updaterController?.checkForUpdates(nil)
@@ -171,6 +178,8 @@ final class StatusBarController: NSObject, NSMenuDelegate {
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+
     @MainActor func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
         guard let store = InstanceStore.current else { return nil }
         let menu = NSMenu()
@@ -211,6 +220,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if AppearanceStore.shared.isMiniMode { AppearanceStore.shared.isMiniMode = false }
         for window in sender.windows where !(window is NSPanel) && !window.isSheet && window.canBecomeMain {
             if let sheet = window.attachedSheet { sheet.makeKeyAndOrderFront(nil) } else { window.makeKeyAndOrderFront(nil) }
             sender.activate(ignoringOtherApps: true)
@@ -246,6 +256,10 @@ struct AntigravityMultiplexerApp: App {
                     Task { @MainActor in StatusBarController.shared.openMainWindowAction() }
                 }
                 .keyboardShortcut("0")
+                Button("切换迷你模式") {
+                    Task { @MainActor in StatusBarController.shared.toggleMiniModeAction() }
+                }
+                .keyboardShortcut("m", modifiers: [.command, .shift])
             }
             CommandGroup(after: .appInfo) {
                 Button("检查软件更新…") { updaterController.checkForUpdates(nil) }
