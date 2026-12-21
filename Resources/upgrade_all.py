@@ -15,8 +15,8 @@ import tempfile
 import time
 from datetime import datetime
 
-from create_instance import (APP_SUPPORT, KNOWN, PATCH_VERSION, digest, find_keyring_bypass_offset, inspect_source,
-                             needs_local_network_patch, needs_patch_refresh, patch_asar, patch_macho_uuid,
+from create_instance import (APP_SUPPORT, KNOWN, PATCH_VERSION, digest, find_bytes_matches, find_keyring_bypass_offset,
+                             inspect_source, needs_local_network_patch, needs_patch_refresh, patch_asar, patch_macho_uuid,
                              replace_credential_namespace, replace_once, require, run, sign_bundle,
                              operation_lock, validate_keyring_prologue)
 
@@ -58,8 +58,7 @@ def discover():
             require(index is not None, f"无法识别实例编号：{name}")
             profile = pathlib.Path.home() / f".gemini-{index - 1}"
             require(profile.is_dir(), f"缺少账号数据目录：{profile}")
-            server = (app / "Contents/Resources/bin/language_server").read_bytes()
-            keys = set(KEY_PATTERN.findall(server)) - {b"jetski-standalone-oauth-token"}
+            keys = set(find_bytes_matches(app / "Contents/Resources/bin/language_server", KEY_PATTERN)) - {b"jetski-standalone-oauth-token"}
             require(len(keys) == 1, f"无法确认独立凭据标识：{name}")
             key = keys.pop()
             require(len(key) == len(b"jetski-standalone-oauth-token"), f"凭据标识长度异常：{name}")

@@ -2,6 +2,7 @@ import SwiftUI
 
 struct InstanceSidebarView: View {
     @ObservedObject var store: InstanceStore
+    @ObservedObject var appearance: AppearanceStore
     let palette: TahoePalette
     let appVersion: String
     @Binding var selection: SidebarDestination
@@ -10,6 +11,7 @@ struct InstanceSidebarView: View {
 
     @Namespace private var sidebarNS
     @State private var showStudyPopover = false
+    @State private var showDiagnosticPopover = false
     @State private var hoveredDestination: SidebarDestination?
     @State private var isBrandHovered = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -89,7 +91,7 @@ struct InstanceSidebarView: View {
 
     private var brandHeader: some View {
         Button {
-            withAnimation(AetherVisual.anim(AetherVisual.quickFade, reduceMotion: reduceMotion, style: store.animationStyle)) {
+            withAnimation(AetherVisual.anim(AetherVisual.quickFade, reduceMotion: reduceMotion, style: appearance.animationStyle)) {
                 selection = .all
             }
         } label: {
@@ -106,7 +108,7 @@ struct InstanceSidebarView: View {
                             isConnected: store.runningCount > 0 && activeTaskCount == 0,
                             isWorking: activeTaskCount > 0,
                             size: 6,
-                            animationStyle: store.animationStyle
+                            animationStyle: appearance.animationStyle
                         )
                         Text(statusSummary)
                             .font(.system(size: 11, weight: .medium))
@@ -136,14 +138,18 @@ struct InstanceSidebarView: View {
         let isIncompatible: Bool = { if case .incompatible = store.sourceCompatibilityMode { return true }; return false }()
         return VStack(alignment: .leading, spacing: AetherVisual.s2) {
             HStack(spacing: 6) {
-                AetherStatusBeacon(
-                    color: compatibilityColor,
-                    isConnected: store.canUpgrade && !isChecking,
-                    isWorking: isChecking,
-                    isFailed: isIncompatible,
-                    size: 6.5,
-                    animationStyle: store.animationStyle
-                )
+                if isChecking {
+                    AetherMiniSpinner(size: 11, tint: compatibilityColor)
+                } else {
+                    AetherStatusBeacon(
+                        color: compatibilityColor,
+                        isConnected: store.canUpgrade,
+                        isWorking: false,
+                        isFailed: isIncompatible,
+                        size: 6.5,
+                        animationStyle: appearance.animationStyle
+                    )
+                }
                 Text("主实例 v\(store.sourceVersion)")
                     .font(.system(size: 11.5, weight: .medium)).monospacedDigit()
                     .foregroundStyle(palette.primaryText).lineLimit(1)
@@ -154,11 +160,13 @@ struct InstanceSidebarView: View {
                     .padding(.horizontal, 6).frame(height: 18)
                     .background(palette.instrumentChipTrack, in: RoundedRectangle(cornerRadius: AetherVisual.badgeRadius, style: .continuous))
                 if isIncompatible {
-                    Button { store.recheckSourceCompatibility() } label: {
-                        Image(systemName: "arrow.clockwise").font(.system(size: 10, weight: .semibold)).foregroundStyle(palette.secondaryText)
+                    Button { showDiagnosticPopover = true } label: {
+                        Text("诊断").font(.system(size: 10, weight: .semibold)).foregroundStyle(palette.sysRed)
                     }
                     .buttonStyle(.plain)
-                    .help("重新检测主实例兼容性")
+                    .popover(isPresented: $showDiagnosticPopover, arrowEdge: .top) {
+                        diagnosticPopoverContent
+                    }
                 }
             }
             .padding(.horizontal, 6)
@@ -179,12 +187,46 @@ struct InstanceSidebarView: View {
         .help(store.sourceCompatibilityDetail.isEmpty ? store.sourceCompatibilityMode.statusLabel : "\(store.sourceCompatibilityMode.statusLabel)：\(store.sourceCompatibilityDetail)")
     }
 
+    private var diagnosticPopoverContent: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("主实例适配诊断").font(.system(size: 12.5, weight: .semibold)).foregroundStyle(palette.primaryText)
+                Spacer()
+                Button("重新检测") { store.recheckSourceCompatibility() }
+                    .buttonStyle(AppleButtonStyle(palette: palette, tone: .secondary, compact: true))
+            }
+            Text(store.sourceCompatibilityDetail.isEmpty ? store.sourceCompatibilityMode.statusLabel : store.sourceCompatibilityDetail)
+                .font(.system(size: 11.5)).foregroundStyle(palette.secondaryText)
+            ScrollView {
+                Text(store.lastProbeDiagnosticJSON.isEmpty ? "暂无诊断数据" : store.lastProbeDiagnosticJSON)
+                    .font(.system(size: 10.5, design: .monospaced))
+                    .foregroundStyle(palette.primaryText)
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(8)
+            }
+            .frame(height: 150)
+            .background(palette.instrumentChipTrack, in: RoundedRectangle(cornerRadius: AetherVisual.cardRadius, style: .continuous))
+            HStack {
+                Spacer()
+                AetherCopyButton(title: "复制诊断 JSON", copiedTitle: "已复制", palette: palette) {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(store.lastProbeDiagnosticJSON, forType: .string)
+                }
+            }
+        }
+        .padding(14)
+        .frame(width: 340)
+        .background(palette.popoverFill)
+        .preferredColorScheme(appearance.appTheme.colorScheme)
+    }
+
     private var footerControls: some View {
         VStack(spacing: AetherVisual.s1) {
             Button { showStudyPopover.toggle() } label: {
                 HStack(spacing: 8) {
                     HStack(spacing: 0) {
-                        ForEach(Array(store.colorStudy.tierList.enumerated()), id: \.offset) { _, rgb in
+                        ForEach(Array(appearance.colorStudy.tierList.enumerated()), id: \.offset) { _, rgb in
                             Rectangle().fill(rgb.color())
                         }
                     }
@@ -192,7 +234,7 @@ struct InstanceSidebarView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 3, style: .continuous))
                     .overlay(RoundedRectangle(cornerRadius: 3, style: .continuous).strokeBorder(Color.black.opacity(0.16), lineWidth: 0.5))
 
-                    Text(store.colorStudy.title)
+                    Text(appearance.colorStudy.title)
                         .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(palette.primaryText)
                         .lineLimit(1)
@@ -203,7 +245,9 @@ struct InstanceSidebarView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(AetherInteractiveRowButtonStyle(palette: palette, isActive: showStudyPopover, cornerRadius: AetherVisual.controlRadius))
-            .popover(isPresented: $showStudyPopover, arrowEdge: .top) { colorStudyPopover }
+            .popover(isPresented: $showStudyPopover, arrowEdge: .top) {
+                colorStudyPopover.preferredColorScheme(appearance.appTheme.colorScheme)
+            }
 
             HStack {
                 Button(action: onOpenSettings) {
@@ -233,10 +277,10 @@ struct InstanceSidebarView: View {
             HStack {
                 Text("色彩研究 · Color Study").font(.system(size: 12.5, weight: .semibold)).foregroundStyle(palette.primaryText)
                 Spacer()
-                if !store.isColorStudyDefault {
+                if !appearance.isColorStudyDefault {
                     Button("重置") {
-                        withAnimation(AetherVisual.anim(AetherVisual.gentleSpring, reduceMotion: reduceMotion, style: store.animationStyle)) {
-                            store.resetColorStudyToDefault()
+                        withAnimation(AetherVisual.anim(AetherVisual.gentleSpring, reduceMotion: reduceMotion, style: appearance.animationStyle)) {
+                            appearance.resetColorStudyToDefault()
                         }
                     }
                     .buttonStyle(AppleButtonStyle(palette: palette, tone: .secondary, compact: true))
@@ -244,20 +288,20 @@ struct InstanceSidebarView: View {
             }
 
             AetherColorStudyPreviewCard(
-                style: store.colorStudy,
-                position: store.colorStudyPosition,
-                isMotionEnabled: store.livingMotionEnabled,
+                style: appearance.colorStudy,
+                position: appearance.colorStudyPosition,
+                isMotionEnabled: appearance.livingMotionEnabled,
                 height: 92,
-                onScrubPosition: { store.colorStudyPosition = $0 }
+                onScrubPosition: { appearance.colorStudyPosition = $0 }
             )
 
             // Appearance 3-way selector
             HStack(spacing: 2) {
                 ForEach(AppTheme.allCases) { mode in
-                    let selected = store.appTheme == mode
+                    let selected = appearance.appTheme == mode
                     Button {
-                        withAnimation(AetherVisual.anim(AetherVisual.quickFade, reduceMotion: reduceMotion, style: store.animationStyle)) {
-                            store.appTheme = mode
+                        withAnimation(AetherVisual.anim(AetherVisual.quickFade, reduceMotion: reduceMotion, style: appearance.animationStyle)) {
+                            appearance.appTheme = mode
                         }
                     } label: {
                         Text(mode.title)
@@ -275,8 +319,8 @@ struct InstanceSidebarView: View {
 
             // Classic default row
             Button {
-                withAnimation(AetherVisual.anim(AetherVisual.gentleSpring, reduceMotion: reduceMotion, style: store.animationStyle)) {
-                    store.colorStudy = .classic
+                withAnimation(AetherVisual.anim(AetherVisual.gentleSpring, reduceMotion: reduceMotion, style: appearance.animationStyle)) {
+                    appearance.colorStudy = .classic
                 }
             } label: {
                 HStack(spacing: 8) {
@@ -287,23 +331,23 @@ struct InstanceSidebarView: View {
                     }
                     .frame(width: 34, height: 14).clipShape(RoundedRectangle(cornerRadius: 3, style: .continuous))
                     .overlay(RoundedRectangle(cornerRadius: 3, style: .continuous).strokeBorder(Color.black.opacity(0.14), lineWidth: 0.5))
-                    Text(AppColorStudy.classic.title).font(.system(size: 12, weight: store.colorStudy == .classic ? .semibold : .medium)).foregroundStyle(palette.primaryText)
+                    Text(AppColorStudy.classic.title).font(.system(size: 12, weight: appearance.colorStudy == .classic ? .semibold : .medium)).foregroundStyle(palette.primaryText)
                     Spacer()
-                    if store.colorStudy == .classic {
+                    if appearance.colorStudy == .classic {
                         Image(systemName: "checkmark.circle.fill").font(.system(size: 12)).foregroundStyle(palette.instrumentInkPrimary)
                     }
                 }
                 .padding(.horizontal, 8).frame(height: 28)
             }
-            .buttonStyle(AetherInteractiveRowButtonStyle(palette: palette, isActive: store.colorStudy == .classic, cornerRadius: AetherVisual.controlRadius))
+            .buttonStyle(AetherInteractiveRowButtonStyle(palette: palette, isActive: appearance.colorStudy == .classic, cornerRadius: AetherVisual.controlRadius))
 
             // 5×2 Color Study swatch grid
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 5), spacing: 6) {
                 ForEach(AppColorStudy.spectrumStudies) { study in
-                    let selected = store.colorStudy == study
+                    let selected = appearance.colorStudy == study
                     Button {
-                        withAnimation(AetherVisual.anim(AetherVisual.gentleSpring, reduceMotion: reduceMotion, style: store.animationStyle)) {
-                            store.colorStudy = study
+                        withAnimation(AetherVisual.anim(AetherVisual.gentleSpring, reduceMotion: reduceMotion, style: appearance.animationStyle)) {
+                            appearance.colorStudy = study
                         }
                     } label: {
                         VStack(spacing: 4) {
@@ -326,14 +370,14 @@ struct InstanceSidebarView: View {
                 }
             }
 
-            if store.colorStudy.isSpectrumTheme {
+            if appearance.colorStudy.isSpectrumTheme {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack {
                         Text("色阶位置").font(.system(size: 11, weight: .medium)).foregroundStyle(palette.secondaryText)
                         Spacer()
-                        Text("\(Int((store.colorStudyPosition * 100).rounded()))%").font(.system(size: 11, weight: .medium, design: .monospaced)).monospacedDigit().foregroundStyle(palette.primaryText)
+                        Text("\(Int((appearance.colorStudyPosition * 100).rounded()))%").font(.system(size: 11, weight: .medium, design: .monospaced)).monospacedDigit().foregroundStyle(palette.primaryText)
                     }
-                    AetherLensSlider(value: $store.colorStudyPosition, in: 0...1, palette: palette, step: 0.01)
+                    AetherLensSlider(value: $appearance.colorStudyPosition, in: 0...1, palette: palette, step: 0.01)
                 }
             }
         }
@@ -351,7 +395,7 @@ struct InstanceSidebarView: View {
         let hovered = hoveredDestination == dest && !selected
         let isAccountMail = symbol == nil && dest != .unauthenticatedAccounts
         return Button {
-            withAnimation(AetherVisual.anim(AetherVisual.gentleSpring, reduceMotion: reduceMotion, style: store.animationStyle)) {
+            withAnimation(AetherVisual.anim(AetherVisual.gentleSpring, reduceMotion: reduceMotion, style: appearance.animationStyle)) {
                 selection = dest
             }
         } label: {

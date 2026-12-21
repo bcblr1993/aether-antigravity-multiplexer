@@ -1,3 +1,20 @@
+## v3.1.0 (Build 310) — 2026-12-21
+
+### 🛠 架构解耦、核心稳定性修复与第一阶段体验打磨
+- **拆分 `AppearanceStore` 与防抖持久化**：
+  - 将外观模式、`Color Study` 色彩研究、窗口通透度与动效风格从 `InstanceStore` 独立至 `AppearanceStore`，拖拽 60–120 Hz 光学滑块或预览卡时不再触发实例列表与菜单栏状态图标全树重绘，并采用 200ms 异步防抖写盘，消除高频 I/O 抖动。
+- **全局 AppKit 外观同步与真 `NSWindow` 通透度**：
+  - 切换 `跟随系统 / 浅色 / 深色` 时同步更新 `NSApplication.shared.appearance` 与所有非状态栏窗口、弹窗与 Popover，彻底解决原生控件外观割裂问题。
+  - 窗口透明通透度打通至 `NSWindow.isOpaque` / `backgroundColor`（实色 `0%` 时自动回归不透明基底，尊重「降低透明度」设置）；关闭 `isMovableByWindowBackground`，避免拖拽滑块或预览卡时误拖窗口。
+- **主实例自动更新感知、适配诊断与操作可控性**：
+  - 后台低频与窗口激活时自动监测官方主实例 `Info.plist` 变化，官方更新后自动重新执行动态探测（`shouldBypassKeyring` / ASAR 锚点），并推送系统升级提醒通知。
+  - 新增结构化适配诊断 JSON 查看与一键复制入口（设置页及侧边栏不兼容状态均可直接打开）。
+  - 为创建实例补齐 `[PROGRESS:5]`–`[PROGRESS:100]` 流式进度标记；操作记录面板新增运行中「中止」按钮与 64 KB 日志上限保护，并接入 macOS 26 `.liquidGlassChrome` 材质。
+- **性能与维护收尾**：
+  - Python 引擎（`upgrade_all.py` / `destroy_instance.py`）改用只读 `mmap` 零堆拷贝扫描 228 MB `language_server` 文件，显著降低多分身扫描内存与 I/O 消耗。
+  - 系统 Dock 重启增加 400ms 合并防抖，避免连续切换多个实例时屏幕闪烁。
+  - 清理闲置 UI 死代码（`StatusPulseRing`、`AetherLiquidChipButtonStyle`），并将 [README.md](README.md) 全面同步更新至 `v3.1.0`。
+
 ## v3.0.0 (Build 300) — 2026-12-21
 
 ### ✨ 重大重构：AetherRoute v4.0 设计语言 × Color Study 光谱工作室 × 免更新动态适配引擎

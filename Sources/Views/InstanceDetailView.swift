@@ -3,6 +3,7 @@ import SwiftUI
 struct InstanceListRow: View {
     let item: ManagedInstance
     @ObservedObject var store: InstanceStore
+    @ObservedObject var appearance: AppearanceStore
     let palette: TahoePalette
     let isSelected, canUpgrade: Bool
     let onSelect: () -> Void
@@ -26,7 +27,7 @@ struct InstanceListRow: View {
                     palette: palette,
                     size: 36,
                     isActiveTask: isActiveTask,
-                    animationStyle: store.animationStyle
+                    animationStyle: appearance.animationStyle
                 )
                 VStack(alignment: .leading, spacing: 2.5) {
                     HStack(spacing: 6) {
@@ -75,6 +76,7 @@ struct InstanceListRow: View {
 struct InstanceDetailInspector: View {
     let item: ManagedInstance
     @ObservedObject var store: InstanceStore
+    @ObservedObject var appearance: AppearanceStore
     let palette: TahoePalette
     let onUpgrade, onForceSync, onClearWorkspace, onDestroy: () -> Void
 
@@ -126,7 +128,7 @@ struct InstanceDetailInspector: View {
                 .frame(maxWidth: 740, alignment: .leading).padding(.horizontal, 22).padding(.vertical, 16)
                 .frame(maxWidth: .infinity, alignment: .center)
             }
-            .animation(AetherVisual.anim(AetherVisual.pageFade, reduceMotion: reduceMotion, style: store.animationStyle), value: item.id)
+            .animation(AetherVisual.anim(AetherVisual.pageFade, reduceMotion: reduceMotion, style: appearance.animationStyle), value: item.id)
             .onChange(of: item.id) { _ in isEditingAlias = false; proxy.scrollTo("inspectorTop", anchor: .top) }
         }
     }
@@ -142,7 +144,7 @@ struct InstanceDetailInspector: View {
                         palette: palette,
                         size: 54,
                         isActiveTask: isActiveTask,
-                        animationStyle: store.animationStyle
+                        animationStyle: appearance.animationStyle
                     )
                     VStack(alignment: .leading, spacing: 4) {
                         if isEditingAlias {
@@ -227,7 +229,7 @@ struct InstanceDetailInspector: View {
                         Capsule().fill(palette.instrumentInkDim)
                         Capsule().fill(palette.instrumentInkPrimary)
                             .frame(width: max(4, geo.size.width * CGFloat(barRatio)))
-                            .animation(AetherVisual.anim(AetherVisual.gentleSpring, reduceMotion: reduceMotion, style: store.animationStyle), value: barRatio)
+                            .animation(AetherVisual.anim(AetherVisual.gentleSpring, reduceMotion: reduceMotion, style: appearance.animationStyle), value: barRatio)
                     }
                 }
                 .frame(height: 3)
@@ -246,7 +248,7 @@ struct InstanceDetailInspector: View {
             GroupedInsetCard(palette: palette) {
                 formRow("当前状态") {
                     HStack(spacing: 6) {
-                        AetherStatusBeacon(color: statusColor, isConnected: item.running && !isActiveTask, isWorking: isActiveTask, size: 7, animationStyle: store.animationStyle)
+                        AetherStatusBeacon(color: statusColor, isConnected: item.running && !isActiveTask, isWorking: isActiveTask, size: 7, animationStyle: appearance.animationStyle)
                         Text(item.running ? (item.isHidden ? "\(activity.state.label) · 已收起" : activity.state.label) : "未启动").font(.system(size: 12.5, weight: .medium)).foregroundStyle(palette.primaryText)
                         if let dur = store.runningDuration(for: item) {
                             Text("(\(dur))").font(.system(size: 11.5, design: .monospaced)).monospacedDigit().foregroundStyle(palette.secondaryText)
@@ -259,7 +261,7 @@ struct InstanceDetailInspector: View {
                     AetherInstrumentHairline(color: palette.hairline, horizontalInset: 16)
                     HStack(spacing: 12) {
                         Text("Agent 活跃状态").font(.system(size: 12.5)).foregroundStyle(palette.secondaryText)
-                        AgentActivityBar(palette: palette, animationStyle: store.animationStyle, active: true, height: 4)
+                        AgentActivityBar(palette: palette, animationStyle: appearance.animationStyle, active: true, height: 4)
                     }
                     .padding(.horizontal, 16).padding(.vertical, 10)
                 }
@@ -384,6 +386,7 @@ struct InstanceDetailInspector: View {
 struct InstanceGalleryCard: View {
     let item: ManagedInstance
     @ObservedObject var store: InstanceStore
+    @ObservedObject var appearance: AppearanceStore
     let palette: TahoePalette
     let onInspect, onUpgrade: () -> Void
     @State private var isHovered = false
@@ -403,7 +406,7 @@ struct InstanceGalleryCard: View {
             HStack(spacing: 11) {
                 SquircleInstanceIcon(
                     item: item, statusColor: statusColor, cutoutBackground: palette.panelFill,
-                    palette: palette, size: 38, isActiveTask: isActiveTask, animationStyle: store.animationStyle
+                    palette: palette, size: 38, isActiveTask: isActiveTask, animationStyle: appearance.animationStyle
                 )
                 VStack(alignment: .leading, spacing: 2) {
                     Text(store.displayTitle(for: item)).font(.system(size: 13.5, weight: .semibold)).foregroundStyle(palette.primaryText).lineLimit(1)

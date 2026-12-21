@@ -107,6 +107,7 @@ struct CreateInstanceSheet: View {
 
 struct FastUpgradeSheet: View {
     @ObservedObject var store: InstanceStore
+    @ObservedObject var appearance: AppearanceStore
     let instances: [ManagedInstance]
     let palette: TahoePalette
     var force: Bool = false
@@ -236,7 +237,7 @@ struct FastUpgradeSheet: View {
                     Text("\(Int(progress * 100))%").font(.system(size: 12, weight: .medium, design: .monospaced)).monospacedDigit().foregroundStyle(palette.primaryText)
                 }
             }
-            AgentActivityBar(palette: palette, animationStyle: store.animationStyle, progress: store.operationProgress, active: store.busy, height: 5)
+            AgentActivityBar(palette: palette, animationStyle: appearance.animationStyle, progress: store.operationProgress, active: store.busy, height: 5)
             GroupedInsetCard(palette: palette) {
                 ScrollView {
                     Text(store.output.isEmpty ? "正在准备升级环境…" : store.output).font(.system(size: 11, design: .monospaced))
@@ -293,14 +294,16 @@ struct DangerConfirmationSheet: View {
 /// Faithful AetherRoute v4.0 Appearance & Color Study Studio Preferences Sheet.
 struct PreferencesSheet: View {
     @ObservedObject var store: InstanceStore
+    @ObservedObject var appearance: AppearanceStore
     let palette: TahoePalette
     @Binding var autoCheckUpdates: Bool
     let onCheckForUpdates: () -> Void
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var showDiagnosticDetails = false
 
-    private var activePercent: Int { Int((store.colorStudyPosition * 100.0).rounded()) }
-    private var transparencyPercent: Int { Int((store.windowTransparency * 100.0).rounded()) }
+    private var activePercent: Int { Int((appearance.colorStudyPosition * 100.0).rounded()) }
+    private var transparencyPercent: Int { Int((appearance.windowTransparency * 100.0).rounded()) }
     private var modeColor: Color {
         switch store.sourceCompatibilityMode {
         case .verified: return palette.sysGreen
@@ -326,15 +329,15 @@ struct PreferencesSheet: View {
                         HStack(spacing: 12) {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("外观模式").font(.system(size: 13, weight: .medium)).foregroundStyle(palette.primaryText)
-                                Text(store.appTheme.subtitle).font(.system(size: 11.5)).foregroundStyle(palette.secondaryText)
+                                Text(appearance.appTheme.subtitle).font(.system(size: 11.5)).foregroundStyle(palette.secondaryText)
                             }
                             Spacer()
                             HStack(spacing: 2) {
                                 ForEach(AppTheme.allCases) { theme in
-                                    let selected = store.appTheme == theme
+                                    let selected = appearance.appTheme == theme
                                     Button {
-                                        withAnimation(AetherVisual.anim(AetherVisual.quickFade, reduceMotion: reduceMotion, style: store.animationStyle)) {
-                                            store.appTheme = theme
+                                        withAnimation(AetherVisual.anim(AetherVisual.quickFade, reduceMotion: reduceMotion, style: appearance.animationStyle)) {
+                                            appearance.appTheme = theme
                                         }
                                     } label: {
                                         Text(theme.title).font(.system(size: 11.5, weight: selected ? .semibold : .medium))
@@ -357,25 +360,25 @@ struct PreferencesSheet: View {
                             HStack(spacing: 8) {
                                 Text("色彩研究 · Color Study").font(.system(size: 13, weight: .semibold)).foregroundStyle(palette.primaryText)
                                 Spacer()
-                                if !store.isColorStudyDefault {
+                                if !appearance.isColorStudyDefault {
                                     Button("重置") {
-                                        withAnimation(AetherVisual.anim(AetherVisual.gentleSpring, reduceMotion: reduceMotion, style: store.animationStyle)) {
-                                            store.resetColorStudyToDefault()
+                                        withAnimation(AetherVisual.anim(AetherVisual.gentleSpring, reduceMotion: reduceMotion, style: appearance.animationStyle)) {
+                                            appearance.resetColorStudyToDefault()
                                         }
                                     }
                                     .buttonStyle(AppleButtonStyle(palette: palette, tone: .secondary, compact: true))
                                 }
-                                Text(store.colorStudy == .classic ? store.colorStudy.title : "\(store.colorStudy.title) · \(activePercent)%")
+                                Text(appearance.colorStudy == .classic ? appearance.colorStudy.title : "\(appearance.colorStudy.title) · \(activePercent)%")
                                     .font(.system(size: 11.5, weight: .medium, design: .monospaced)).monospacedDigit()
                                     .foregroundStyle(palette.secondaryText)
                             }
 
                             AetherColorStudyPreviewCard(
-                                style: store.colorStudy,
-                                position: store.colorStudyPosition,
-                                isMotionEnabled: store.livingMotionEnabled,
+                                style: appearance.colorStudy,
+                                position: appearance.colorStudyPosition,
+                                isMotionEnabled: appearance.livingMotionEnabled,
                                 height: 152,
-                                onScrubPosition: { store.colorStudyPosition = $0 }
+                                onScrubPosition: { appearance.colorStudyPosition = $0 }
                             )
 
                             classicDefaultRow
@@ -386,24 +389,24 @@ struct PreferencesSheet: View {
                                 }
                             }
 
-                            if store.colorStudy.isSpectrumTheme {
+                            if appearance.colorStudy.isSpectrumTheme {
                                 VStack(alignment: .leading, spacing: 8) {
                                     HStack(spacing: 10) {
-                                        Button { store.colorStudyPosition = AppColorStudyPhase.obsidian.presetPosition } label: {
+                                        Button { appearance.colorStudyPosition = AppColorStudyPhase.obsidian.presetPosition } label: {
                                             Image(systemName: "circle.lefthalf.filled").font(.system(size: 13)).foregroundStyle(palette.secondaryText)
                                         }.buttonStyle(.plain)
-                                        AetherLensSlider(value: $store.colorStudyPosition, in: 0...1, palette: palette, step: 0.01)
-                                        Button { store.colorStudyPosition = AppColorStudyPhase.silk.presetPosition } label: {
+                                        AetherLensSlider(value: $appearance.colorStudyPosition, in: 0...1, palette: palette, step: 0.01)
+                                        Button { appearance.colorStudyPosition = AppColorStudyPhase.silk.presetPosition } label: {
                                             Image(systemName: "rays").font(.system(size: 13)).foregroundStyle(palette.secondaryText)
                                         }.buttonStyle(.plain)
                                     }
                                     HStack(spacing: 8) {
                                         ForEach(AppColorStudyPhase.allCases) { phase in
                                             let pct = Int((phase.presetPosition * 100.0).rounded())
-                                            let selected = AppColorStudyPhase.phase(for: store.colorStudyPosition) == phase
+                                            let selected = AppColorStudyPhase.phase(for: appearance.colorStudyPosition) == phase
                                             Button {
-                                                withAnimation(AetherVisual.anim(AetherVisual.gentleSpring, reduceMotion: reduceMotion, style: store.animationStyle)) {
-                                                    store.colorStudyPosition = phase.presetPosition
+                                                withAnimation(AetherVisual.anim(AetherVisual.gentleSpring, reduceMotion: reduceMotion, style: appearance.animationStyle)) {
+                                                    appearance.colorStudyPosition = phase.presetPosition
                                                 }
                                             } label: {
                                                 Text("\(pct)% \(phase.title)")
@@ -416,7 +419,7 @@ struct PreferencesSheet: View {
                                             .buttonStyle(.plain)
                                         }
                                     }
-                                    toggleRow("流动光谱光效", subtitle: "在窗口底层启用 GPU 合成的 28° 竖纹微光呼吸动画", isOn: $store.livingMotionEnabled)
+                                    toggleRow("流动光谱光效", subtitle: "在窗口底层启用 GPU 合成的 28° 竖纹微光呼吸动画", isOn: $appearance.livingMotionEnabled)
                                         .padding(.top, 2)
                                 }
                             }
@@ -432,13 +435,13 @@ struct PreferencesSheet: View {
                                 Spacer()
                                 Text("\(transparencyPercent)%").font(.system(size: 11.5, weight: .medium, design: .monospaced)).monospacedDigit().foregroundStyle(palette.secondaryText)
                             }
-                            AetherLensSlider(value: $store.windowTransparency, in: 0...1, palette: palette, step: 0.01)
+                            AetherLensSlider(value: $appearance.windowTransparency, in: 0...1, palette: palette, step: 0.01)
                             HStack(spacing: 8) {
                                 ForEach([(0.0, "0% 实色"), (0.35, "35% 轻透"), (0.70, "70% 通透")], id: \.0) { preset, label in
-                                    let selected = abs(store.windowTransparency - preset) < 0.03
+                                    let selected = abs(appearance.windowTransparency - preset) < 0.03
                                     Button {
-                                        withAnimation(AetherVisual.anim(AetherVisual.gentleSpring, reduceMotion: reduceMotion, style: store.animationStyle)) {
-                                            store.windowTransparency = preset
+                                        withAnimation(AetherVisual.anim(AetherVisual.gentleSpring, reduceMotion: reduceMotion, style: appearance.animationStyle)) {
+                                            appearance.windowTransparency = preset
                                         }
                                     } label: {
                                         Text(label).font(.system(size: 11.5, weight: selected ? .semibold : .medium)).monospacedDigit()
@@ -460,13 +463,13 @@ struct PreferencesSheet: View {
                             HStack(spacing: 12) {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text("动效风格").font(.system(size: 13, weight: .medium)).foregroundStyle(palette.primaryText)
-                                    Text(store.animationStyle.subtitle).font(.system(size: 11.5)).foregroundStyle(palette.secondaryText)
+                                    Text(appearance.animationStyle.subtitle).font(.system(size: 11.5)).foregroundStyle(palette.secondaryText)
                                 }
                                 Spacer()
                                 HStack(spacing: 2) {
                                     ForEach(AnimationStyle.allCases) { style in
-                                        let selected = store.animationStyle == style
-                                        Button { store.animationStyle = style } label: {
+                                        let selected = appearance.animationStyle == style
+                                        Button { appearance.animationStyle = style } label: {
                                             Text(style.title).font(.system(size: 11.5, weight: selected ? .semibold : .medium))
                                                 .foregroundStyle(selected ? palette.primaryText : palette.secondaryText)
                                                 .padding(.horizontal, 12).frame(height: 24)
@@ -492,8 +495,36 @@ struct PreferencesSheet: View {
                                         .font(.system(size: 11)).foregroundStyle(palette.secondaryText).lineLimit(1).truncationMode(.middle)
                                 }
                                 Spacer()
+                                Button(showDiagnosticDetails ? "收起诊断" : "查看诊断") {
+                                    withAnimation(AetherVisual.anim(AetherVisual.disclosure, reduceMotion: reduceMotion, style: appearance.animationStyle)) {
+                                        showDiagnosticDetails.toggle()
+                                    }
+                                }.buttonStyle(AppleButtonStyle(palette: palette, tone: .subtle, compact: true))
                                 Button("重新检测") { store.recheckSourceCompatibility() }.buttonStyle(AppleButtonStyle(palette: palette, tone: .secondary, compact: true))
                             }.padding(.horizontal, 16).padding(.vertical, 11)
+                            if showDiagnosticDetails {
+                                VStack(alignment: .leading, spacing: 8) {
+                                    ScrollView {
+                                        Text(store.lastProbeDiagnosticJSON.isEmpty ? "暂无诊断数据，请点击「重新检测」" : store.lastProbeDiagnosticJSON)
+                                            .font(.system(size: 10.5, design: .monospaced))
+                                            .foregroundStyle(palette.secondaryText)
+                                            .textSelection(.enabled)
+                                            .frame(maxWidth: .infinity, alignment: .leading)
+                                            .padding(10)
+                                    }
+                                    .frame(height: 120)
+                                    .background(palette.instrumentChipTrack, in: RoundedRectangle(cornerRadius: AetherVisual.cardRadius, style: .continuous))
+                                    HStack {
+                                        Spacer()
+                                        AetherCopyButton(title: "复制诊断 JSON", copiedTitle: "已复制", palette: palette) {
+                                            NSPasteboard.general.clearContents()
+                                            NSPasteboard.general.setString(store.lastProbeDiagnosticJSON, forType: .string)
+                                        }
+                                    }
+                                }
+                                .padding(.horizontal, 16).padding(.bottom, 12)
+                                .transition(AetherVisual.accordionExpand(reduceMotion: reduceMotion))
+                            }
                             AetherInstrumentHairline(color: palette.hairline, horizontalInset: 16)
                             toggleRow("全局快捷键 (⌥1 ~ ⌥9)", subtitle: "快速唤起或折叠对应编号实例", isOn: $store.globalHotkeysEnabled)
                                 .padding(.horizontal, 16).padding(.vertical, 10)
@@ -518,11 +549,11 @@ struct PreferencesSheet: View {
     }
 
     private var classicDefaultRow: some View {
-        let selected = store.colorStudy == .classic
+        let selected = appearance.colorStudy == .classic
         let classic = AppColorStudy.classic
         return Button {
-            withAnimation(AetherVisual.anim(AetherVisual.gentleSpring, reduceMotion: reduceMotion, style: store.animationStyle)) {
-                store.colorStudy = .classic
+            withAnimation(AetherVisual.anim(AetherVisual.gentleSpring, reduceMotion: reduceMotion, style: appearance.animationStyle)) {
+                appearance.colorStudy = .classic
             }
         } label: {
             HStack(spacing: 12) {
@@ -550,10 +581,10 @@ struct PreferencesSheet: View {
     }
 
     private func colorStudyTile(_ study: AppColorStudy) -> some View {
-        let selected = store.colorStudy == study
+        let selected = appearance.colorStudy == study
         return Button {
-            withAnimation(AetherVisual.anim(AetherVisual.gentleSpring, reduceMotion: reduceMotion, style: store.animationStyle)) {
-                store.colorStudy = study
+            withAnimation(AetherVisual.anim(AetherVisual.gentleSpring, reduceMotion: reduceMotion, style: appearance.animationStyle)) {
+                appearance.colorStudy = study
             }
         } label: {
             VStack(alignment: .leading, spacing: 5) {

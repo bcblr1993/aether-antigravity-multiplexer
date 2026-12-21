@@ -8,24 +8,50 @@ final class MainWindowDelegate: NSObject, NSWindowDelegate {
 }
 
 private struct MainWindowAccessor: NSViewRepresentable {
+    let transparency: Double
+    let colorStudy: AetherColorStudySnapshot
+    let isDark: Bool
+    let nsAppearance: NSAppearance?
+
     func makeNSView(context: Context) -> NSView {
         let view = NSView()
         DispatchQueue.main.async {
-            guard let window = view.window else { return }
-            window.delegate = MainWindowDelegate.shared
-            window.isReleasedWhenClosed = false
-            window.titlebarAppearsTransparent = true
-            window.titleVisibility = .hidden
-            window.styleMask.insert(.fullSizeContentView)
-            window.isMovableByWindowBackground = true
+            if let window = view.window { configure(window) }
         }
         return view
     }
-    func updateNSView(_ nsView: NSView, context: Context) {}
+
+    func updateNSView(_ nsView: NSView, context: Context) {
+        DispatchQueue.main.async {
+            if let window = nsView.window { configure(window) }
+        }
+    }
+
+    private func configure(_ window: NSWindow) {
+        window.delegate = MainWindowDelegate.shared
+        window.isReleasedWhenClosed = false
+        window.titlebarAppearsTransparent = true
+        window.titleVisibility = .hidden
+        window.styleMask.insert(.fullSizeContentView)
+        window.isMovableByWindowBackground = false
+        if window.appearance != nsAppearance {
+            window.appearance = nsAppearance
+        }
+        let allowTransparency = transparency > 0.001 && !NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
+        if allowTransparency {
+            window.isOpaque = false
+            window.backgroundColor = .clear
+        } else {
+            let sample = AetherColorStudySpectrum.sample(style: colorStudy.style, position: colorStudy.position, isDark: isDark)
+            window.isOpaque = true
+            window.backgroundColor = sample.stageRGB.nsColor(alpha: 1.0)
+        }
+    }
 }
 
 struct MainView: View {
     @ObservedObject var store: InstanceStore
+    @ObservedObject var appearance: AppearanceStore
     let updaterController: SPUStandardUpdaterController
     @Environment(\.colorScheme) private var systemScheme
     @Environment(\.openWindow) private var openWindow
@@ -44,14 +70,9 @@ struct MainView: View {
     @State private var consoleExpanded = true
     @State private var autoCheckUpdates = true
 
-    private var appVersion: String { Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "3.0.0" }
+    private var appVersion: String { Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "3.1.0" }
     private var palette: TahoePalette {
-        TahoePalette.resolve(
-            theme: store.appTheme,
-            colorStudy: store.colorStudySnapshot,
-            windowTransparency: store.windowTransparency,
-            systemScheme: systemScheme
-        )
+        appearance.resolvePalette(systemScheme: systemScheme)
     }
     private var upgradableIDSet: Set<String> { Set(store.pendingUpgrades.map(\.id)) }
 
@@ -87,7 +108,7 @@ struct MainView: View {
     var body: some View {
         HStack(spacing: 0) {
             InstanceSidebarView(
-                store: store, palette: palette, appVersion: appVersion, selection: $sidebarSelection,
+                store: store, appearance: appearance, palette: palette, appVersion: appVersion, selection: $sidebarSelection,
                 onUpgradeAll: { upgradeRequest = UpgradeRequest(instances: store.pendingUpgrades, force: false) },
                 onOpenSettings: { autoCheckUpdates = updaterController.updater.automaticallyChecksForUpdates; showSettingsSheet = true }
             )
@@ -103,7 +124,7 @@ struct MainView: View {
                         }
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .animation(AetherVisual.anim(AetherVisual.pageFade, reduceMotion: reduceMotion, style: store.animationStyle), value: store.viewMode)
+                    .animation(AetherVisual.anim(AetherVisual.pageFade, reduceMotion: reduceMotion, style: appearance.animationStyle), value: store.viewMode)
 
                     if store.busy || !store.output.isEmpty {
                         operationConsoleDrawer.transition(AetherVisual.toastArrive(reduceMotion: reduceMotion))
@@ -113,14 +134,22 @@ struct MainView: View {
         }
         .background(
             AetherWindowBackdropView(
-                colorStudy: store.colorStudySnapshot,
-                transparency: store.windowTransparency,
+                colorStudy: appearance.colorStudySnapshot,
+                transparency: appearance.windowTransparency,
                 isDark: palette.isDark
             )
             .ignoresSafeArea()
         )
         .frame(minWidth: 1040, minHeight: 660)
-        .background(MainWindowAccessor()).preferredColorScheme(store.appTheme.colorScheme)
+        .background(
+            MainWindowAccessor(
+                transparency: appearance.windowTransparency,
+                colorStudy: appearance.colorStudySnapshot,
+                isDark: palette.isDark,
+                nsAppearance: appearance.resolvedNSAppearance
+            )
+        )
+        .preferredColorScheme(appearance.appTheme.colorScheme)
         .onAppear {
             store.openMainWindowHandler = { [openWindow] in openWindow(id: "main"); NSApp.activate(ignoringOtherApps: true) }
             StatusBarController.shared.bind(store: store, updaterController: updaterController)
@@ -146,14 +175,28 @@ struct MainView: View {
         .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didActivateApplicationNotification)) { store.handleWorkspaceNotification($0) }
         .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didHideApplicationNotification)) { store.handleWorkspaceNotification($0) }
         .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didUnhideApplicationNotification)) { store.handleWorkspaceNotification($0) }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in store.checkMainInstanceChangedIfNeeded() }
         .onReceive(Timer.publish(every: 2.5, on: .main, in: .common).autoconnect()) { _ in store.periodicTick() }
-        .sheet(isPresented: $showCreateSheet) { CreateInstanceSheet(store: store, palette: palette) }
-        .sheet(isPresented: $showSettingsSheet) {
-            PreferencesSheet(store: store, palette: palette, autoCheckUpdates: Binding(get: { autoCheckUpdates }, set: { autoCheckUpdates = $0; updaterController.updater.automaticallyChecksForUpdates = $0 }), onCheckForUpdates: { updaterController.checkForUpdates(nil) })
+        .sheet(isPresented: $showCreateSheet) {
+            CreateInstanceSheet(store: store, palette: palette)
+                .preferredColorScheme(appearance.appTheme.colorScheme)
         }
-        .sheet(item: $upgradeRequest) { req in FastUpgradeSheet(store: store, instances: req.instances, palette: palette, force: req.force) { upgradeRequest = nil } }
-        .sheet(item: $pendingClear) { item in DangerConfirmationSheet(mode: .clearWorkspace, item: item, busy: store.busy, palette: palette) { store.clearWorkspace(item) } }
-        .sheet(item: $pendingDestroy) { item in DangerConfirmationSheet(mode: .destroyInstance, item: item, busy: store.busy, palette: palette) { store.destroy(item) } }
+        .sheet(isPresented: $showSettingsSheet) {
+            PreferencesSheet(store: store, appearance: appearance, palette: palette, autoCheckUpdates: Binding(get: { autoCheckUpdates }, set: { autoCheckUpdates = $0; updaterController.updater.automaticallyChecksForUpdates = $0 }), onCheckForUpdates: { updaterController.checkForUpdates(nil) })
+                .preferredColorScheme(appearance.appTheme.colorScheme)
+        }
+        .sheet(item: $upgradeRequest) { req in
+            FastUpgradeSheet(store: store, appearance: appearance, instances: req.instances, palette: palette, force: req.force) { upgradeRequest = nil }
+                .preferredColorScheme(appearance.appTheme.colorScheme)
+        }
+        .sheet(item: $pendingClear) { item in
+            DangerConfirmationSheet(mode: .clearWorkspace, item: item, busy: store.busy, palette: palette) { store.clearWorkspace(item) }
+                .preferredColorScheme(appearance.appTheme.colorScheme)
+        }
+        .sheet(item: $pendingDestroy) { item in
+            DangerConfirmationSheet(mode: .destroyInstance, item: item, busy: store.busy, palette: palette) { store.destroy(item) }
+                .preferredColorScheme(appearance.appTheme.colorScheme)
+        }
     }
 
     private var unifiedToolbar: some View {
@@ -196,7 +239,7 @@ struct MainView: View {
                 ForEach(InstanceViewMode.allCases) { mode in
                     let selected = store.viewMode == mode
                     Button {
-                        withAnimation(AetherVisual.anim(AetherVisual.gentleSpring, reduceMotion: reduceMotion, style: store.animationStyle)) {
+                        withAnimation(AetherVisual.anim(AetherVisual.gentleSpring, reduceMotion: reduceMotion, style: appearance.animationStyle)) {
                             store.viewMode = mode
                         }
                     } label: {
@@ -271,11 +314,11 @@ struct MainView: View {
                     LazyVStack(spacing: 4) {
                         ForEach(filteredInstances) { item in
                             InstanceListRow(
-                                item: item, store: store, palette: palette,
+                                item: item, store: store, appearance: appearance, palette: palette,
                                 isSelected: selectedInstance?.id == item.id,
                                 canUpgrade: store.canUpgrade && upgradableIDSet.contains(item.id)
                             ) {
-                                withAnimation(AetherVisual.anim(AetherVisual.quickFade, reduceMotion: reduceMotion, style: store.animationStyle)) {
+                                withAnimation(AetherVisual.anim(AetherVisual.quickFade, reduceMotion: reduceMotion, style: appearance.animationStyle)) {
                                     selectedInstanceID = item.id
                                 }
                             }
@@ -287,7 +330,7 @@ struct MainView: View {
             Group {
                 if let item = selectedInstance {
                     InstanceDetailInspector(
-                        item: item, store: store, palette: palette,
+                        item: item, store: store, appearance: appearance, palette: palette,
                         onUpgrade: { upgradeRequest = UpgradeRequest(instances: [item], force: false) },
                         onForceSync: { upgradeRequest = UpgradeRequest(instances: [item], force: true) },
                         onClearWorkspace: { pendingClear = item },
@@ -306,10 +349,10 @@ struct MainView: View {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 274, maximum: 360), spacing: 14)], spacing: 14) {
                     ForEach(filteredInstances) { item in
                         InstanceGalleryCard(
-                            item: item, store: store, palette: palette,
+                            item: item, store: store, appearance: appearance, palette: palette,
                             onInspect: {
                                 selectedInstanceID = item.id
-                                withAnimation(AetherVisual.anim(AetherVisual.pageFade, reduceMotion: reduceMotion, style: store.animationStyle)) { store.viewMode = .split }
+                                withAnimation(AetherVisual.anim(AetherVisual.pageFade, reduceMotion: reduceMotion, style: appearance.animationStyle)) { store.viewMode = .split }
                             },
                             onUpgrade: { upgradeRequest = UpgradeRequest(instances: [item], force: false) }
                         )
@@ -328,43 +371,47 @@ struct MainView: View {
     }
 
     private var operationConsoleDrawer: some View {
-        GroupedInsetCard(palette: palette, cornerRadius: AetherVisual.compactPanelRadius) {
-            VStack(alignment: .leading, spacing: 0) {
-                HStack(spacing: 10) {
-                    AetherStatusBeacon(
-                        color: store.busy ? palette.accentPrimary : (store.error == nil ? palette.sysGreen : palette.sysRed),
-                        isConnected: !store.busy && store.error == nil,
-                        isWorking: store.busy,
-                        isFailed: !store.busy && store.error != nil,
-                        size: 7.5,
-                        animationStyle: store.animationStyle
-                    )
-                    Text("操作记录").font(.system(size: 12, weight: .semibold)).foregroundStyle(palette.primaryText)
-                    if !store.operationStage.isEmpty { Text(store.operationStage).font(.system(size: 11.5)).foregroundStyle(palette.secondaryText).lineLimit(1) }
-                    Spacer()
-                    if let progress = store.operationProgress {
-                        AgentActivityBar(palette: palette, animationStyle: store.animationStyle, progress: progress, active: store.busy, height: 4)
-                            .frame(width: 120)
-                        Text("\(Int(progress * 100))%").font(.system(size: 11, weight: .medium, design: .monospaced)).monospacedDigit().foregroundStyle(palette.primaryText)
-                    } else if store.busy {
-                        AgentActivityBar(palette: palette, animationStyle: store.animationStyle, progress: nil, active: true, height: 4)
-                            .frame(width: 120)
-                    }
-                    Button(consoleExpanded ? "收起" : "展开") {
-                        withAnimation(AetherVisual.anim(AetherVisual.disclosure, reduceMotion: reduceMotion, style: store.animationStyle)) { consoleExpanded.toggle() }
-                    }.buttonStyle(AppleButtonStyle(palette: palette, tone: .subtle, compact: true))
-                    if !store.busy { Button("✕") { store.clearConsoleOutput() }.buttonStyle(AppleButtonStyle(palette: palette, tone: .subtle, compact: true)) }
-                }.padding(.horizontal, 14).frame(height: 38)
-                if consoleExpanded {
-                    AetherInstrumentHairline(color: palette.hairline)
-                    ScrollViewReader { proxy in
-                        ScrollView {
-                            Text(store.output.isEmpty ? "正在执行操作…" : store.output).font(.system(size: 11, design: .monospaced)).foregroundStyle(palette.secondaryText)
-                                .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).padding(10).id("consoleEnd")
-                        }.frame(height: 112).onChange(of: store.output) { _ in withAnimation(.easeOut(duration: 0.12)) { proxy.scrollTo("consoleEnd", anchor: .bottom) } }
-                    }
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 10) {
+                AetherStatusBeacon(
+                    color: store.busy ? palette.accentPrimary : (store.error == nil ? palette.sysGreen : palette.sysRed),
+                    isConnected: !store.busy && store.error == nil,
+                    isWorking: store.busy,
+                    isFailed: !store.busy && store.error != nil,
+                    size: 7.5,
+                    animationStyle: appearance.animationStyle
+                )
+                Text("操作记录").font(.system(size: 12, weight: .semibold)).foregroundStyle(palette.primaryText)
+                if !store.operationStage.isEmpty { Text(store.operationStage).font(.system(size: 11.5)).foregroundStyle(palette.secondaryText).lineLimit(1) }
+                Spacer()
+                if let progress = store.operationProgress {
+                    AgentActivityBar(palette: palette, animationStyle: appearance.animationStyle, progress: progress, active: store.busy, height: 4)
+                        .frame(width: 120)
+                    Text("\(Int(progress * 100))%").font(.system(size: 11, weight: .medium, design: .monospaced)).monospacedDigit().foregroundStyle(palette.primaryText)
+                } else if store.busy {
+                    AgentActivityBar(palette: palette, animationStyle: appearance.animationStyle, progress: nil, active: true, height: 4)
+                        .frame(width: 120)
+                }
+                if store.busy {
+                    Button("中止") { store.cancelCurrentOperation() }
+                        .buttonStyle(AppleButtonStyle(palette: palette, tone: .secondary, compact: true))
+                }
+                Button(consoleExpanded ? "收起" : "展开") {
+                    withAnimation(AetherVisual.anim(AetherVisual.disclosure, reduceMotion: reduceMotion, style: appearance.animationStyle)) { consoleExpanded.toggle() }
+                }.buttonStyle(AppleButtonStyle(palette: palette, tone: .subtle, compact: true))
+                if !store.busy { Button("✕") { store.clearConsoleOutput() }.buttonStyle(AppleButtonStyle(palette: palette, tone: .subtle, compact: true)) }
+            }.padding(.horizontal, 14).frame(height: 38)
+            if consoleExpanded {
+                AetherInstrumentHairline(color: palette.hairline)
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        Text(store.output.isEmpty ? "正在执行操作…" : store.output).font(.system(size: 11, design: .monospaced)).foregroundStyle(palette.secondaryText)
+                            .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).padding(10).id("consoleEnd")
+                    }.frame(height: 112).onChange(of: store.output) { _ in withAnimation(.easeOut(duration: 0.12)) { proxy.scrollTo("consoleEnd", anchor: .bottom) } }
                 }
             }
-        }.padding(.horizontal, 16).padding(.bottom, 12)
+        }
+        .liquidGlassChrome(variant: .regular, cornerRadius: AetherVisual.compactPanelRadius, solidFallback: palette.panelFill, borderFallback: palette.hairline)
+        .padding(.horizontal, 16).padding(.bottom, 12)
     }
 }

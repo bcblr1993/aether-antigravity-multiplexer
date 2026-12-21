@@ -32,46 +32,6 @@ final class InstanceStore: ObservableObject {
     @Published var aliases: [String: String] {
         didSet { UserDefaults.standard.set(aliases, forKey: "instanceAliases") }
     }
-    @Published var appTheme: AppTheme {
-        didSet { UserDefaults.standard.set(appTheme.rawValue, forKey: "appTheme") }
-    }
-    @Published var colorStudy: AppColorStudy {
-        didSet { UserDefaults.standard.set(colorStudy.rawValue, forKey: "aetherColorStudy") }
-    }
-    @Published var colorStudyPosition: Double {
-        didSet {
-            let clamped = min(max(colorStudyPosition, 0.0), 1.0)
-            if clamped != colorStudyPosition { colorStudyPosition = clamped; return }
-            UserDefaults.standard.set(clamped, forKey: "aetherColorStudyPosition")
-        }
-    }
-    @Published var livingMotionEnabled: Bool {
-        didSet { UserDefaults.standard.set(livingMotionEnabled, forKey: "aetherLivingMotionEnabled") }
-    }
-    @Published var windowTransparency: Double {
-        didSet {
-            let clamped = min(max(windowTransparency, 0.0), 1.0)
-            if clamped != windowTransparency { windowTransparency = clamped; return }
-            UserDefaults.standard.set(clamped, forKey: "aetherWindowTransparency")
-        }
-    }
-    @Published var animationStyle: AnimationStyle {
-        didSet { UserDefaults.standard.set(animationStyle.rawValue, forKey: "animationStyle") }
-    }
-
-    var colorStudySnapshot: AetherColorStudySnapshot {
-        AetherColorStudySnapshot(style: colorStudy, position: colorStudyPosition, isMotionEnabled: livingMotionEnabled)
-    }
-
-    var isColorStudyDefault: Bool {
-        colorStudy == .classic && abs(colorStudyPosition - AetherColorStudySnapshot.defaultPosition) < 0.005 && livingMotionEnabled
-    }
-
-    func resetColorStudyToDefault() {
-        colorStudy = .classic
-        colorStudyPosition = AetherColorStudySnapshot.defaultPosition
-        livingMotionEnabled = true
-    }
     @Published var viewMode: InstanceViewMode {
         didSet { UserDefaults.standard.set(viewMode.rawValue, forKey: "instanceViewMode") }
     }
@@ -98,6 +58,7 @@ final class InstanceStore: ObservableObject {
     @Published var compatibility: String = "检查中"
     @Published var sourceCompatibilityMode: SourceCompatibilityMode = .checking
     @Published var sourceCompatibilityDetail: String = ""
+    @Published var lastProbeDiagnosticJSON: String = ""
     @Published var detectedBypassOffset: Int? = nil
     @Published var busy: Bool = false
     @Published var operationProgress: Double? = nil
@@ -131,8 +92,14 @@ final class InstanceStore: ObservableObject {
     private var isProbingSource = false
     private var activeProbeFingerprint: String?
     private var sourceProbeCache: [String: [String: Any]] = [:]
+    private var lastObservedSourcePlistMtime: TimeInterval?
+    private var lastNotifiedMainVersion: String?
+    private var mainCheckTickCounter = 0
+    private var activeProcess: Process?
+    private var dockRestartTask: Task<Void, Never>?
     private var workspaceDebounceTask: Task<Void, Never>?
     private static let sourceProbeCacheKey = "sourceProbeCacheV1"
+    private static let maxConsoleOutputCharacters = 64_000
     private static let requiredPatchVersion = 2
 
     nonisolated private static let cdpSession: URLSession = {
@@ -161,20 +128,6 @@ final class InstanceStore: ObservableObject {
             self.aliases = (defaults.dictionary(forKey: "instanceAliases") as? [String: String]) ?? [:]
         }
 
-        self.appTheme = AppTheme(rawValue: defaults.string(forKey: "appTheme") ?? "") ?? .system
-        self.colorStudy = AppColorStudy(rawValue: defaults.string(forKey: "aetherColorStudy") ?? "") ?? .classic
-        if defaults.object(forKey: "aetherColorStudyPosition") != nil {
-            self.colorStudyPosition = min(max(defaults.double(forKey: "aetherColorStudyPosition"), 0.0), 1.0)
-        } else {
-            self.colorStudyPosition = AetherColorStudySnapshot.defaultPosition
-        }
-        self.livingMotionEnabled = defaults.object(forKey: "aetherLivingMotionEnabled") as? Bool ?? true
-        if defaults.object(forKey: "aetherWindowTransparency") != nil {
-            self.windowTransparency = min(max(defaults.double(forKey: "aetherWindowTransparency"), 0.0), 1.0)
-        } else {
-            self.windowTransparency = 0.35
-        }
-        self.animationStyle = AnimationStyle(rawValue: defaults.string(forKey: "animationStyle") ?? "") ?? .vivid
         self.viewMode = InstanceViewMode(rawValue: defaults.string(forKey: "instanceViewMode") ?? "") ?? .split
         if let rawCache = defaults.dictionary(forKey: Self.sourceProbeCacheKey) as? [String: [String: Any]] {
             self.sourceProbeCache = rawCache
@@ -287,6 +240,32 @@ final class InstanceStore: ObservableObject {
             sourceCompatibilityDetail = reason
             detectedBypassOffset = nil
             compatibility = "结构不兼容"
+        }
+        var diag = payload
+        diag["checkedAt"] = ISO8601DateFormatter().string(from: Date())
+        diag["sourceVersion"] = sourceVersion
+        if let jsonData = try? JSONSerialization.data(withJSONObject: diag, options: [.prettyPrinted, .sortedKeys]),
+           let jsonString = String(data: jsonData, encoding: .utf8) {
+            lastProbeDiagnosticJSON = jsonString
+        }
+        if isCompatible {
+            if let prevVersion = lastNotifiedMainVersion,
+               sourceVersion.first?.isNumber == true,
+               prevVersion.first?.isNumber == true,
+               sourceVersion.compare(prevVersion, options: .numeric) == .orderedDescending,
+               !pendingUpgrades.isEmpty,
+               notificationsEnabled {
+                sendNotification(
+                    "main-updated-\(sourceVersion)",
+                    "主实例已更新至 v\(sourceVersion)",
+                    sourceCompatibilityMode.statusLabel,
+                    "检测到 \(pendingUpgrades.count) 个分身落后主实例，打开管理器即可一键无损升级。",
+                    ""
+                )
+            }
+            if sourceVersion.first?.isNumber == true {
+                lastNotifiedMainVersion = sourceVersion
+            }
         }
         sourceProbeCache[fingerprint] = payload
         if sourceProbeCache.count > 12 {
@@ -512,7 +491,10 @@ final class InstanceStore: ObservableObject {
         if let out = try? PropertyListSerialization.data(fromPropertyList: plist, format: format, options: 0) {
             try? out.write(to: dockPlist, options: .atomic)
             CFPreferencesAppSynchronize("com.apple.dock" as CFString)
-            Task.detached(priority: .utility) {
+            dockRestartTask?.cancel()
+            dockRestartTask = Task.detached(priority: .utility) {
+                try? await Task.sleep(nanoseconds: 400_000_000)
+                guard !Task.isCancelled else { return }
                 let proc = Process(); proc.executableURL = URL(fileURLWithPath: "/usr/bin/killall"); proc.arguments = ["Dock"]
                 proc.standardOutput = FileHandle.nullDevice; proc.standardError = FileHandle.nullDevice
                 try? proc.run(); proc.waitUntilExit()
@@ -594,9 +576,12 @@ final class InstanceStore: ObservableObject {
             accounts = AccountDetector.detectAll(for: sorted)
             if let source = sorted.first(where: { $0.isOriginal }) {
                 sourceVersion = source.version
+                let plistURL = source.path.appendingPathComponent("Contents/Info.plist")
+                lastObservedSourcePlistMtime = (try? fm.attributesOfItem(atPath: plistURL.path)[.modificationDate] as? Date)?.timeIntervalSince1970
                 probeSourceCompatibility(for: source)
             } else {
                 sourceVersion = "—"
+                lastObservedSourcePlistMtime = nil
                 sourceCompatibilityMode = .missingOriginal
                 sourceCompatibilityDetail = ""
                 detectedBypassOffset = nil
@@ -656,7 +641,23 @@ final class InstanceStore: ObservableObject {
         refreshTelemetry()
     }
 
+    func checkMainInstanceChangedIfNeeded() {
+        guard !busy else { return }
+        let mainPath = instances.first(where: { $0.isOriginal })?.path.path ?? "/Applications/Antigravity.app"
+        let plistPath = (mainPath as NSString).appendingPathComponent("Contents/Info.plist")
+        let fm = FileManager.default
+        let currentMtime = (try? fm.attributesOfItem(atPath: plistPath)[.modificationDate] as? Date)?.timeIntervalSince1970
+        if currentMtime != lastObservedSourcePlistMtime {
+            lastObservedSourcePlistMtime = currentMtime
+            refresh(force: true)
+        }
+    }
+
     func periodicTick() {
+        mainCheckTickCounter += 1
+        if mainCheckTickCounter % 8 == 0 {
+            checkMainInstanceChangedIfNeeded()
+        }
         if !isMainWindowVisible && activeTaskCount == 0 {
             standbyTickCount += 1; guard standbyTickCount % 5 == 0 else { return }
         } else if !isMainWindowVisible {
@@ -985,6 +986,13 @@ final class InstanceStore: ObservableObject {
         }
     }
 
+    func cancelCurrentOperation() {
+        guard busy, let proc = activeProcess, proc.isRunning else { return }
+        proc.terminate()
+        output += "\n⚠️ 用户已请求中止当前操作。\n"
+        operationStage = "正在中止操作…"
+    }
+
     private func runScript(_ script: URL, arguments: [String], starting: String, onSuccess: (() -> Void)? = nil) {
         withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) {
             busy = true; error = nil; output = starting; operationProgress = 0.05; operationStage = "正在准备操作环境…"
@@ -995,6 +1003,7 @@ final class InstanceStore: ObservableObject {
         process.standardOutput = pipe; process.standardError = pipe
         do {
             try process.run()
+            activeProcess = process
             try? pipe.fileHandleForWriting.close()
             DispatchQueue.global(qos: .userInitiated).async { [weak self] in
                 var decoder = ScriptOutputDecoder()
@@ -1009,6 +1018,7 @@ final class InstanceStore: ObservableObject {
                 try? pipe.fileHandleForReading.close()
                 DispatchQueue.main.async {
                     guard let self else { return }
+                    self.activeProcess = nil
                     if !tail.isEmpty { self.processStreamChunk(tail) }
                     withAnimation(.spring(response: 0.28, dampingFraction: 0.82)) {
                         self.busy = false
@@ -1023,6 +1033,7 @@ final class InstanceStore: ObservableObject {
                 }
             }
         } catch {
+            activeProcess = nil
             withAnimation { busy = false; operationProgress = nil; operationStage = "" }
             self.error = "无法启动组件：\(error.localizedDescription)"
         }
@@ -1045,7 +1056,12 @@ final class InstanceStore: ObservableObject {
                 clean += line + (i == lines.count - 1 ? "" : "\n")
             }
         }
-        if !clean.isEmpty { output += clean }
+        if !clean.isEmpty {
+            output += clean
+            if output.count > Self.maxConsoleOutputCharacters {
+                output = String(output.suffix(Self.maxConsoleOutputCharacters))
+            }
+        }
     }
 
     // MARK: - Ordinal Naming, Notifications & Low-Level Helpers

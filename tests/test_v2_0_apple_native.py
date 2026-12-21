@@ -41,6 +41,7 @@ class TestV200AppleNativeContract(unittest.TestCase):
             "Sources/Models/InstanceModels.swift",
             "Sources/Services/AccountDetector.swift",
             "Sources/Services/ActivityMonitor.swift",
+            "Sources/Services/AppearanceStore.swift",
             "Sources/Services/HotKeyService.swift",
             "Sources/Services/InstanceStore.swift",
             "Sources/Views/AetherAtmosphere.swift",
@@ -69,26 +70,26 @@ class TestV200AppleNativeContract(unittest.TestCase):
         swift_files = read_swift_files()
         total_lines = sum(len(text.splitlines()) for text in swift_files.values())
         self.assertGreater(total_lines, 500, "Total Swift line count suspiciously low")
-        self.assertLess(total_lines, 6600, f"Total Swift line count ({total_lines}) exceeds 6600-line budget")
+        self.assertLess(total_lines, 6800, f"Total Swift line count ({total_lines}) exceeds 6800-line budget")
 
     def test_2_version_info_plist_release_notes_and_build_script(self):
         plist_data = plistlib.loads((ROOT / "Info.plist").read_bytes())
-        self.assertEqual(plist_data.get("CFBundleShortVersionString"), "3.0.0")
-        self.assertEqual(plist_data.get("CFBundleVersion"), "300")
+        self.assertEqual(plist_data.get("CFBundleShortVersionString"), "3.1.0")
+        self.assertEqual(plist_data.get("CFBundleVersion"), "310")
 
         release_notes = (ROOT / "RELEASE_NOTES.md").read_text(encoding="utf-8")
         self.assertTrue(
-            release_notes.lstrip().startswith("## v3.0.0 (Build 300) — 2026-12-21"),
-            "RELEASE_NOTES.md must start with v3.0.0 (Build 300) — 2026-12-21 heading",
+            release_notes.lstrip().startswith("## v3.1.0 (Build 310) — 2026-12-21"),
+            "RELEASE_NOTES.md must start with v3.1.0 (Build 310) — 2026-12-21 heading",
         )
-        for keyword in ("Color Study", "shouldBypassKeyring", "2.42.0", "31862464", "北欧峡湾", "AetherRoute"):
-            self.assertIn(keyword, release_notes, f"RELEASE_NOTES.md missing key v3.0.0 summary topic: {keyword}")
+        for keyword in ("AppearanceStore", "mmap", "Color Study", "shouldBypassKeyring", "3.1.0"):
+            self.assertIn(keyword, release_notes, f"RELEASE_NOTES.md missing key v3.1.0 summary topic: {keyword}")
 
         main_view = (SOURCES / "Views/MainView.swift").read_text(encoding="utf-8")
         self.assertIn("CFBundleShortVersionString", main_view)
-        self.assertIn('?? "3.0.0"', main_view)
+        self.assertIn('?? "3.1.0"', main_view)
         for rel_path, content in read_swift_files().items():
-            self.assertNotIn('?? "2.0.4"', content, f"Stale fallback version 2.0.4 in {rel_path}")
+            self.assertNotIn('?? "3.0.0"', content, f"Stale fallback version 3.0.0 in {rel_path}")
 
         build_sh = (ROOT / "build.sh").read_text(encoding="utf-8")
         self.assertNotIn("manage_backups.py", build_sh)
@@ -187,8 +188,16 @@ class TestV200AppleNativeContract(unittest.TestCase):
             self.assertIn(token, detail)
 
         main_view = (SOURCES / "Views/MainView.swift").read_text(encoding="utf-8")
-        self.assertIn(".preferredColorScheme(store.appTheme.colorScheme)", main_view)
+        self.assertIn(".preferredColorScheme(appearance.appTheme.colorScheme)", main_view)
+        self.assertIn("window.isOpaque", main_view)
         self.assertIn("InstanceViewMode.allCases", main_view)
+
+        appearance_store = (SOURCES / "Services/AppearanceStore.swift").read_text(encoding="utf-8")
+        self.assertIn("NSApplication.shared.appearance", appearance_store)
+
+        instance_store = (SOURCES / "Services/InstanceStore.swift").read_text(encoding="utf-8")
+        self.assertIn("func checkMainInstanceChangedIfNeeded()", instance_store)
+        self.assertIn("func cancelCurrentOperation()", instance_store)
 
         app_entry = (SOURCES / "App/MultiplexerApp.swift").read_text(encoding="utf-8")
         self.assertIn(".windowStyle(.hiddenTitleBar)", app_entry)

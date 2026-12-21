@@ -369,17 +369,6 @@ struct AetherMiniSpinner: View {
     }
 }
 
-struct StatusPulseRing: View {
-    let color: Color
-    var size: CGFloat = 8
-    var active: Bool = false
-    var animationStyle: AnimationStyle = .vivid
-
-    var body: some View {
-        AetherStatusBeacon(color: color, isConnected: !active && color != .gray, isWorking: active, size: size, animationStyle: animationStyle)
-    }
-}
-
 struct AetherOpticalMedallion: View {
     let label: String
     let tint: Color
@@ -755,33 +744,6 @@ struct AetherInteractiveRowButtonStyle: ButtonStyle {
                 .opacity(isEnabled ? 1.0 : 0.45)
                 .animation(reduceMotion ? nil : AetherVisual.pressFeedback, value: pressed)
                 .animation(reduceMotion ? nil : AetherVisual.pressFeedback, value: hovered)
-                .onHover { isHovered = $0 }
-        }
-    }
-}
-
-struct AetherLiquidChipButtonStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        ChipBody(configuration: configuration)
-    }
-
-    private struct ChipBody: View {
-        let configuration: ButtonStyle.Configuration
-        @State private var isHovered = false
-        @Environment(\.accessibilityReduceMotion) private var reduceMotion
-        @Environment(\.isEnabled) private var isEnabled
-
-        var body: some View {
-            let pressed = configuration.isPressed && isEnabled
-            let hovered = isHovered && isEnabled && !pressed
-            let sx: CGFloat = reduceMotion ? 1.0 : (pressed ? 0.96 : (hovered ? 1.022 : 1.0))
-            let sy: CGFloat = reduceMotion ? 1.0 : (pressed ? 0.96 : (hovered ? 1.016 : 1.0))
-            configuration.label
-                .scaleEffect(x: sx, y: 1.0)
-                .animation(reduceMotion ? nil : (pressed ? AetherVisual.liquidPressSpring : AetherVisual.liquidHoverSpringX), value: sx)
-                .scaleEffect(x: 1.0, y: sy)
-                .animation(reduceMotion ? nil : (pressed ? AetherVisual.liquidPressSpring : AetherVisual.liquidHoverSpringY), value: sy)
-                .opacity(isEnabled ? (pressed ? 0.86 : 1.0) : 0.48)
                 .onHover { isHovered = $0 }
         }
     }

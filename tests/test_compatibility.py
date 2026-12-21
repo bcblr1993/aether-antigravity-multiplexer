@@ -285,6 +285,31 @@ class CompatibilityTests(unittest.TestCase):
             self.assertEqual(payload["mode"], "incompatible")
             self.assertEqual(payload["version"], "1.0.0")
 
+    def test_mmap_helpers_and_create_progress_markers(self):
+        import re
+        from create_instance import file_contains_bytes, find_bytes_matches
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory)
+            empty = root / "empty.bin"
+            empty.write_bytes(b"")
+            key_pat = re.compile(rb"[a-z0-9-]{6}-standalone-oauth-token")
+            self.assertEqual(find_bytes_matches(empty, key_pat), [])
+            self.assertFalse(file_contains_bytes(empty, b"ag0002"))
+
+            sample = root / "sample.bin"
+            sample.write_bytes(b"xxx:ag0002-standalone-oauth-token:yyy")
+            self.assertEqual(find_bytes_matches(sample, key_pat), [b"ag0002-standalone-oauth-token"])
+            self.assertTrue(file_contains_bytes(sample, b"ag0002-standalone-oauth-token"))
+            self.assertFalse(file_contains_bytes(sample, b"ag9999-standalone-oauth-token"))
+
+        create_src = (pathlib.Path(__file__).resolve().parents[1] / "Resources/create_instance.py").read_text(encoding="utf-8")
+        markers = [int(m) for m in re.findall(r"\[PROGRESS:(\d+)\]", create_src)]
+        self.assertGreaterEqual(len(markers), 6)
+        self.assertEqual(markers[0], 5)
+        self.assertEqual(markers[-1], 100)
+        self.assertEqual(markers, sorted(markers))
+
     def test_compatibility_table_entries(self):
         self.assertIn("2.23.1", KNOWN)
         self.assertIn("2.24.0", KNOWN)

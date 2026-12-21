@@ -11,7 +11,7 @@ import subprocess
 import sys
 import tempfile
 
-from create_instance import APP_SUPPORT, operation_lock, ordinal_name, require
+from create_instance import APP_SUPPORT, file_contains_bytes, find_bytes_matches, operation_lock, ordinal_name, require
 
 KEY_PATTERN = re.compile(rb"[a-z0-9-]{6}-standalone-oauth-token")
 LEGACY = {2: "second", 3: "third", 4: "fourth", 5: "fifth", 6: "sixth", 7: "seventh"}
@@ -34,7 +34,7 @@ class InstanceDestroyer:
     def _key(app):
         server = app / "Contents/Resources/bin/language_server"
         require(server.is_file() and not server.is_symlink(), "实例语言服务文件异常")
-        keys = set(KEY_PATTERN.findall(server.read_bytes())) - {b"jetski-standalone-oauth-token"}
+        keys = set(find_bytes_matches(server, KEY_PATTERN)) - {b"jetski-standalone-oauth-token"}
         require(len(keys) == 1, "无法确认此实例的独立凭据标识")
         return keys.pop().decode("ascii")
 
@@ -86,7 +86,7 @@ class InstanceDestroyer:
                     continue
                 server = other / "Contents/Resources/bin/language_server"
                 if server.is_file() and not server.is_symlink():
-                    require(key.encode() not in server.read_bytes(), "登录文件仍被其他实例引用，停止销毁")
+                    require(not file_contains_bytes(server, key.encode()), "登录文件仍被其他实例引用，停止销毁")
         paths = [app, profile, window, logs, credential, credential_unified, credential_unified_flag, manifest]
         require(not any(line.strip().startswith(str(app) + "/Contents/") for line in self.process_list()),
                 "实例仍在运行；请先保存工作并退出该实例")

@@ -5,6 +5,7 @@ from contextlib import contextmanager
 import fcntl
 import hashlib
 import json
+import mmap
 import os
 import pathlib
 import plistlib
@@ -43,6 +44,24 @@ def digest(path):
         for block in iter(lambda: stream.read(4 * 1024 * 1024), b""):
             h.update(block)
     return h.hexdigest()
+
+
+def find_bytes_matches(path, pattern):
+    """Find all regex matches in a file via read-only mmap without loading the whole file into heap."""
+    with open(path, "rb") as stream:
+        if os.fstat(stream.fileno()).st_size == 0:
+            return []
+        with mmap.mmap(stream.fileno(), 0, access=mmap.ACCESS_READ) as mm:
+            return pattern.findall(mm)
+
+
+def file_contains_bytes(path, needle):
+    """Check whether needle exists in a file via read-only mmap without loading the whole file into heap."""
+    with open(path, "rb") as stream:
+        if os.fstat(stream.fileno()).st_size == 0:
+            return False
+        with mmap.mmap(stream.fileno(), 0, access=mmap.ACCESS_READ) as mm:
+            return mm.find(needle) != -1
 
 
 def run(*args):
@@ -703,6 +722,7 @@ def create(index, source, destination):
     profile = pathlib.Path.home() / data_dir
     require(source.is_dir() and destination.is_dir(), "来源应用或目标目录不存在")
     require(not app.exists() and not profile.exists(), "目标应用或数据目录已经存在")
+    print("[PROGRESS:5] 正在校验官方主实例签名与适配结构...", flush=True)
     adaptation = inspect_source(source, verify_deep_signature=True)
     version = adaptation["version"]
     source_asar = source / "Contents/Resources/app.asar"
@@ -717,8 +737,9 @@ def create(index, source, destination):
         stage = pathlib.Path(temp_dir) / f"{name}.app"
         work = pathlib.Path(temp_dir) / "signing"
         work.mkdir()
+        print("[PROGRESS:15] 正在从主实例复制应用包...", flush=True)
         run("ditto", str(source), str(stage))
-        print("已复制官方应用；正在隔离配置", flush=True)
+        print("[PROGRESS:42] 正在隔离配置并修补 app.asar...", flush=True)
         asar_hash = patch_asar(source_asar, stage / "Contents/Resources/app.asar", name, data_dir, scheme)
         plist_path = stage / "Contents/Info.plist"
         app_info = plistlib.loads(plist_path.read_bytes())
@@ -732,6 +753,7 @@ def create(index, source, destination):
         app_info["NSLocalNetworkUsageDescription"] = f"{name} 需要访问本地网络以连接局域网设备与开发服务。"
         app_info["AetherPatchVersion"] = PATCH_VERSION
         plist_path.write_bytes(plistlib.dumps(app_info))
+        print("[PROGRESS:62] 正在修补 language_server 凭据与回调隔离...", flush=True)
         server_path = stage / "Contents/Resources/bin/language_server"
         server = bytearray(server_path.read_bytes())
         position = adaptation["keyring_bypass_offset"]
@@ -741,10 +763,11 @@ def create(index, source, destination):
         server = replace_credential_namespace(server, key_name, "credential namespace")
         server = replace_once(server, old_url, new_url, "OAuth callback URL")
         server_path.write_bytes(server)
-        print("隔离完成；正在签名并验证", flush=True)
+        print("[PROGRESS:76] 正在为应用与 Helper 重新签名并校验...", flush=True)
         sign_bundle(stage, name, bundle_id, work)
         require(digest(source_asar) == adaptation["asar_sha256"] and digest(source_server) == adaptation["language_server_sha256"],
                 "创建期间官方应用发生变化")
+        print("[PROGRESS:92] 正在注册应用、初始化数据目录与清单...", flush=True)
         profile.mkdir(mode=0o700)
         stage.rename(app)
     run("/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister",
@@ -761,6 +784,7 @@ def create(index, source, destination):
                                     "version": version, "scheme": scheme, "source_asar_sha256": adaptation["asar_sha256"],
                                     "login_verified": False}, ensure_ascii=False, indent=2))
     run("open", str(app))
+    print("[PROGRESS:100] 创建并启动成功", flush=True)
     print(f"创建并启动成功：{app}", flush=True)
     print("请在新窗口完成 Google 登录；成功后用管理器标记已验证。", flush=True)
 
