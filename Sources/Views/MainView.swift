@@ -29,7 +29,10 @@ struct MainView: View {
     let updaterController: SPUStandardUpdaterController
     @Environment(\.colorScheme) private var systemScheme
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    @Namespace private var toolbarNS
+    @FocusState private var searchFocused: Bool
     @State private var sidebarSelection: SidebarDestination = .all
     @State private var selectedInstanceID: String?
     @State private var searchText = ""
@@ -41,8 +44,15 @@ struct MainView: View {
     @State private var consoleExpanded = true
     @State private var autoCheckUpdates = true
 
-    private var appVersion: String { Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "2.0.4" }
-    private var palette: TahoePalette { TahoePalette.resolve(theme: store.appTheme, systemScheme: systemScheme) }
+    private var appVersion: String { Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "3.0.0" }
+    private var palette: TahoePalette {
+        TahoePalette.resolve(
+            theme: store.appTheme,
+            colorStudy: store.colorStudySnapshot,
+            windowTransparency: store.windowTransparency,
+            systemScheme: systemScheme
+        )
+    }
     private var upgradableIDSet: Set<String> { Set(store.pendingUpgrades.map(\.id)) }
 
     private var filteredInstances: [ManagedInstance] {
@@ -78,23 +88,38 @@ struct MainView: View {
         HStack(spacing: 0) {
             InstanceSidebarView(
                 store: store, palette: palette, appVersion: appVersion, selection: $sidebarSelection,
-                onUpgradeAll: { upgradeRequest = UpgradeRequest(instances: store.pendingUpgrades) },
+                onUpgradeAll: { upgradeRequest = UpgradeRequest(instances: store.pendingUpgrades, force: false) },
                 onOpenSettings: { autoCheckUpdates = updaterController.updater.automaticallyChecksForUpdates; showSettingsSheet = true }
             )
             VStack(spacing: 0) {
                 unifiedToolbar
-                HairlineDivider(color: palette.hairline)
+                AetherInstrumentHairline(color: palette.hairline)
                 ZStack(alignment: .bottom) {
                     Group {
-                        if store.viewMode == .split { splitWorkspace } else { galleryGridWorkspace }
-                    }.frame(maxWidth: .infinity, maxHeight: .infinity)
+                        if store.viewMode == .split {
+                            splitWorkspace.transition(.opacity)
+                        } else {
+                            galleryGridWorkspace.transition(.opacity)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .animation(AetherVisual.anim(AetherVisual.pageFade, reduceMotion: reduceMotion, style: store.animationStyle), value: store.viewMode)
+
                     if store.busy || !store.output.isEmpty {
-                        operationConsoleDrawer.transition(.move(edge: .bottom).combined(with: .opacity))
+                        operationConsoleDrawer.transition(AetherVisual.toastArrive(reduceMotion: reduceMotion))
                     }
                 }
             }
         }
-        .background(palette.windowBackground.ignoresSafeArea()).frame(minWidth: 1040, minHeight: 660)
+        .background(
+            AetherWindowBackdropView(
+                colorStudy: store.colorStudySnapshot,
+                transparency: store.windowTransparency,
+                isDark: palette.isDark
+            )
+            .ignoresSafeArea()
+        )
+        .frame(minWidth: 1040, minHeight: 660)
         .background(MainWindowAccessor()).preferredColorScheme(store.appTheme.colorScheme)
         .onAppear {
             store.openMainWindowHandler = { [openWindow] in openWindow(id: "main"); NSApp.activate(ignoringOtherApps: true) }
@@ -126,7 +151,7 @@ struct MainView: View {
         .sheet(isPresented: $showSettingsSheet) {
             PreferencesSheet(store: store, palette: palette, autoCheckUpdates: Binding(get: { autoCheckUpdates }, set: { autoCheckUpdates = $0; updaterController.updater.automaticallyChecksForUpdates = $0 }), onCheckForUpdates: { updaterController.checkForUpdates(nil) })
         }
-        .sheet(item: $upgradeRequest) { req in FastUpgradeSheet(store: store, instances: req.instances, palette: palette) { upgradeRequest = nil } }
+        .sheet(item: $upgradeRequest) { req in FastUpgradeSheet(store: store, instances: req.instances, palette: palette, force: req.force) { upgradeRequest = nil } }
         .sheet(item: $pendingClear) { item in DangerConfirmationSheet(mode: .clearWorkspace, item: item, busy: store.busy, palette: palette) { store.clearWorkspace(item) } }
         .sheet(item: $pendingDestroy) { item in DangerConfirmationSheet(mode: .destroyInstance, item: item, busy: store.busy, palette: palette) { store.destroy(item) } }
     }
@@ -136,41 +161,69 @@ struct MainView: View {
             HStack(spacing: 8) {
                 Text(toolbarTitle).font(.system(size: 15, weight: .semibold)).foregroundStyle(palette.primaryText)
                     .lineLimit(1).truncationMode(.middle)
-                Text("\(filteredInstances.count) 个").font(.system(size: 11, weight: .medium)).monospacedDigit().foregroundStyle(palette.secondaryText)
-                    .padding(.horizontal, 8).frame(height: 20).background(Capsule(style: .continuous).fill(palette.pillBackground))
+                Text("\(filteredInstances.count)").font(.system(size: 11, weight: .medium, design: .monospaced)).monospacedDigit()
+                    .foregroundStyle(palette.secondaryText)
+                    .padding(.horizontal, 7).frame(height: 20)
+                    .background(palette.instrumentChipTrack, in: RoundedRectangle(cornerRadius: AetherVisual.controlRadius, style: .continuous))
                     .fixedSize(horizontal: true, vertical: false)
             }
             .frame(maxWidth: 220, alignment: .leading)
             .fixedSize(horizontal: true, vertical: false)
+
             Spacer(minLength: 6)
+
             HStack(spacing: 6) {
-                Image(systemName: "magnifyingglass").font(.system(size: 11.5)).foregroundStyle(palette.tertiaryText)
-                TextField("搜索实例、邮箱或工作区", text: $searchText).textFieldStyle(.plain).font(.system(size: 12))
+                Image(systemName: "magnifyingglass").font(.system(size: 11))
+                    .foregroundStyle(searchFocused ? palette.primaryText : palette.tertiaryText)
+                TextField("搜索实例、邮箱或工作区", text: $searchText)
+                    .textFieldStyle(.plain).font(.system(size: 12))
+                    .focused($searchFocused)
                 if !searchText.isEmpty {
-                    Button { searchText = "" } label: { Image(systemName: "xmark.circle.fill").font(.system(size: 11.5)).foregroundStyle(palette.tertiaryText) }.buttonStyle(.plain)
+                    Button { searchText = "" } label: {
+                        Image(systemName: "xmark.circle.fill").font(.system(size: 11.5)).foregroundStyle(palette.tertiaryText)
+                    }.buttonStyle(.plain)
                 }
             }
-            .padding(.horizontal, 10).frame(minWidth: 120, idealWidth: 170, maxWidth: 210, minHeight: 28, maxHeight: 28)
-            .background(Capsule(style: .continuous).fill(palette.inputBackground))
-            .overlay(Capsule(style: .continuous).strokeBorder(palette.hairline, lineWidth: 0.5))
+            .padding(.horizontal, 9).frame(minWidth: 130, idealWidth: 180, maxWidth: 220, minHeight: 26, maxHeight: 26)
+            .background(palette.instrumentChipTrack, in: RoundedRectangle(cornerRadius: AetherVisual.controlRadius, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: AetherVisual.controlRadius, style: .continuous)
+                    .strokeBorder(searchFocused ? palette.instrumentChipSelectedStroke : palette.hairline, lineWidth: searchFocused ? 1 : 0.5)
+            )
             .layoutPriority(0)
 
             HStack(spacing: 2) {
                 ForEach(InstanceViewMode.allCases) { mode in
                     let selected = store.viewMode == mode
-                    Button { withAnimation(.easeOut(duration: 0.15)) { store.viewMode = mode } } label: {
-                        HStack(spacing: 4) { Image(systemName: mode.symbol).font(.system(size: 11)); Text(mode.title).font(.system(size: 11.5, weight: .medium)) }
-                            .foregroundStyle(selected ? palette.primaryText : palette.secondaryText).padding(.horizontal, 9).frame(height: 24)
-                            .background(Capsule(style: .continuous).fill(selected ? palette.groupBackground : Color.clear))
-                            .shadow(color: selected ? palette.cardShadow : .clear, radius: 1, y: 1)
+                    Button {
+                        withAnimation(AetherVisual.anim(AetherVisual.gentleSpring, reduceMotion: reduceMotion, style: store.animationStyle)) {
+                            store.viewMode = mode
+                        }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: mode.symbol).font(.system(size: 10.5))
+                            Text(mode.title).font(.system(size: 11.5, weight: selected ? .semibold : .medium))
+                        }
+                        .foregroundStyle(selected ? palette.primaryText : palette.secondaryText)
+                        .padding(.horizontal, 9).frame(height: 22)
+                        .background {
+                            if selected {
+                                RoundedRectangle(cornerRadius: 5.5, style: .continuous)
+                                    .fill(palette.instrumentChipSelected)
+                                    .overlay(RoundedRectangle(cornerRadius: 5.5, style: .continuous).strokeBorder(palette.instrumentChipSelectedStroke, lineWidth: 0.5))
+                                    .matchedGeometryEffect(id: "viewModePill", in: toolbarNS)
+                            }
+                        }
                     }.buttonStyle(.plain)
                 }
             }
-            .padding(2).background(Capsule(style: .continuous).fill(palette.inputBackground)).overlay(Capsule(style: .continuous).strokeBorder(palette.hairline, lineWidth: 0.5))
+            .padding(2)
+            .background(palette.instrumentChipTrack, in: RoundedRectangle(cornerRadius: AetherVisual.controlRadius, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: AetherVisual.controlRadius, style: .continuous).strokeBorder(palette.hairline, lineWidth: 0.5))
             .fixedSize(horizontal: true, vertical: false)
 
             HStack(spacing: 6) {
-                Button { store.maskAccountEmails.toggle() } label: { Image(systemName: store.maskAccountEmails ? "eye" : "eye.slash").font(.system(size: 12)) }
+                Button { store.maskAccountEmails.toggle() } label: { Image(systemName: store.maskAccountEmails ? "eye" : "eye.slash").font(.system(size: 11.5)) }
                     .buttonStyle(AppleButtonStyle(palette: palette, tone: .secondary, compact: true)).help(store.maskAccountEmails ? "显示完整邮箱" : "隐藏邮箱")
                     .fixedSize(horizontal: true, vertical: false)
                 if store.visibleWindowCount > 0 {
@@ -184,7 +237,7 @@ struct MainView: View {
                         .fixedSize(horizontal: true, vertical: false)
                 }
                 Button { showCreateSheet = true } label: {
-                    HStack(spacing: 4) { Image(systemName: "plus").font(.system(size: 11.5, weight: .bold)); Text("新建实例") }
+                    HStack(spacing: 4) { Image(systemName: "plus").font(.system(size: 11, weight: .bold)); Text("新建实例") }
                 }
                 .buttonStyle(AppleButtonStyle(palette: palette, tone: .primary, compact: true))
                 .fixedSize(horizontal: true, vertical: false)
@@ -193,7 +246,7 @@ struct MainView: View {
             .layoutPriority(1)
             .liquidGlassGroup(spacing: 6)
         }
-        .padding(.horizontal, 16).frame(height: 54).background(palette.toolbarGlassTint)
+        .padding(.horizontal, 16).frame(height: 52).background(palette.toolbarGlassTint)
     }
 
     private var toolbarTitle: String {
@@ -215,18 +268,32 @@ struct MainView: View {
             ScrollView {
                 if filteredInstances.isEmpty { emptyStateView(compact: true) }
                 else {
-                    LazyVStack(spacing: 3) {
+                    LazyVStack(spacing: 4) {
                         ForEach(filteredInstances) { item in
-                            InstanceListRow(item: item, store: store, palette: palette, isSelected: selectedInstance?.id == item.id, canUpgrade: store.canUpgrade && upgradableIDSet.contains(item.id)) { selectedInstanceID = item.id }
+                            InstanceListRow(
+                                item: item, store: store, palette: palette,
+                                isSelected: selectedInstance?.id == item.id,
+                                canUpgrade: store.canUpgrade && upgradableIDSet.contains(item.id)
+                            ) {
+                                withAnimation(AetherVisual.anim(AetherVisual.quickFade, reduceMotion: reduceMotion, style: store.animationStyle)) {
+                                    selectedInstanceID = item.id
+                                }
+                            }
                         }
                     }.padding(8).padding(.bottom, (store.busy || !store.output.isEmpty) ? 56 : 12)
                 }
-            }.frame(width: 295).background(palette.listBackground)
+            }.frame(width: 294).background(palette.listBackground)
             Rectangle().fill(palette.hairline).frame(width: 0.5)
             Group {
                 if let item = selectedInstance {
-                    InstanceDetailInspector(item: item, store: store, palette: palette, onUpgrade: { upgradeRequest = UpgradeRequest(instances: [item]) }, onClearWorkspace: { pendingClear = item }, onDestroy: { pendingDestroy = item })
-                        .padding(.bottom, (store.busy || !store.output.isEmpty) ? (consoleExpanded ? 176 : 48) : 0)
+                    InstanceDetailInspector(
+                        item: item, store: store, palette: palette,
+                        onUpgrade: { upgradeRequest = UpgradeRequest(instances: [item], force: false) },
+                        onForceSync: { upgradeRequest = UpgradeRequest(instances: [item], force: true) },
+                        onClearWorkspace: { pendingClear = item },
+                        onDestroy: { pendingDestroy = item }
+                    )
+                    .padding(.bottom, (store.busy || !store.output.isEmpty) ? (consoleExpanded ? 176 : 48) : 0)
                 } else { emptyStateView(compact: false) }
             }.frame(maxWidth: .infinity, maxHeight: .infinity).background(palette.inspectorBackground)
         }
@@ -236,9 +303,16 @@ struct MainView: View {
         ScrollView {
             if filteredInstances.isEmpty { emptyStateView(compact: false) }
             else {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 270, maximum: 360), spacing: 14)], spacing: 14) {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 274, maximum: 360), spacing: 14)], spacing: 14) {
                     ForEach(filteredInstances) { item in
-                        InstanceGalleryCard(item: item, store: store, palette: palette, onInspect: { selectedInstanceID = item.id; withAnimation(.easeOut(duration: 0.16)) { store.viewMode = .split } }, onUpgrade: { upgradeRequest = UpgradeRequest(instances: [item]) })
+                        InstanceGalleryCard(
+                            item: item, store: store, palette: palette,
+                            onInspect: {
+                                selectedInstanceID = item.id
+                                withAnimation(AetherVisual.anim(AetherVisual.pageFade, reduceMotion: reduceMotion, style: store.animationStyle)) { store.viewMode = .split }
+                            },
+                            onUpgrade: { upgradeRequest = UpgradeRequest(instances: [item], force: false) }
+                        )
                     }
                 }.padding(20).padding(.bottom, (store.busy || !store.output.isEmpty) ? (consoleExpanded ? 185 : 54) : 16)
             }
@@ -254,22 +328,35 @@ struct MainView: View {
     }
 
     private var operationConsoleDrawer: some View {
-        GroupedInsetCard(palette: palette, cornerRadius: 14) {
+        GroupedInsetCard(palette: palette, cornerRadius: AetherVisual.compactPanelRadius) {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 10) {
-                    if store.busy { ProgressView().controlSize(.small) } else { Circle().fill(store.error == nil ? palette.sysGreen : palette.sysRed).frame(width: 7, height: 7) }
+                    AetherStatusBeacon(
+                        color: store.busy ? palette.accentPrimary : (store.error == nil ? palette.sysGreen : palette.sysRed),
+                        isConnected: !store.busy && store.error == nil,
+                        isWorking: store.busy,
+                        isFailed: !store.busy && store.error != nil,
+                        size: 7.5,
+                        animationStyle: store.animationStyle
+                    )
                     Text("操作记录").font(.system(size: 12, weight: .semibold)).foregroundStyle(palette.primaryText)
                     if !store.operationStage.isEmpty { Text(store.operationStage).font(.system(size: 11.5)).foregroundStyle(palette.secondaryText).lineLimit(1) }
                     Spacer()
                     if let progress = store.operationProgress {
-                        ProgressView(value: progress).progressViewStyle(.linear).tint(palette.sysBlue).frame(width: 110)
-                        Text("\(Int(progress * 100))%").font(.system(size: 11, weight: .semibold, design: .monospaced)).monospacedDigit().foregroundStyle(palette.sysBlue)
+                        AgentActivityBar(palette: palette, animationStyle: store.animationStyle, progress: progress, active: store.busy, height: 4)
+                            .frame(width: 120)
+                        Text("\(Int(progress * 100))%").font(.system(size: 11, weight: .medium, design: .monospaced)).monospacedDigit().foregroundStyle(palette.primaryText)
+                    } else if store.busy {
+                        AgentActivityBar(palette: palette, animationStyle: store.animationStyle, progress: nil, active: true, height: 4)
+                            .frame(width: 120)
                     }
-                    Button(consoleExpanded ? "收起" : "展开") { withAnimation(.easeOut(duration: 0.16)) { consoleExpanded.toggle() } }.buttonStyle(AppleButtonStyle(palette: palette, tone: .subtle, compact: true))
+                    Button(consoleExpanded ? "收起" : "展开") {
+                        withAnimation(AetherVisual.anim(AetherVisual.disclosure, reduceMotion: reduceMotion, style: store.animationStyle)) { consoleExpanded.toggle() }
+                    }.buttonStyle(AppleButtonStyle(palette: palette, tone: .subtle, compact: true))
                     if !store.busy { Button("✕") { store.clearConsoleOutput() }.buttonStyle(AppleButtonStyle(palette: palette, tone: .subtle, compact: true)) }
                 }.padding(.horizontal, 14).frame(height: 38)
                 if consoleExpanded {
-                    HairlineDivider(color: palette.hairline)
+                    AetherInstrumentHairline(color: palette.hairline)
                     ScrollViewReader { proxy in
                         ScrollView {
                             Text(store.output.isEmpty ? "正在执行操作…" : store.output).font(.system(size: 11, design: .monospaced)).foregroundStyle(palette.secondaryText)

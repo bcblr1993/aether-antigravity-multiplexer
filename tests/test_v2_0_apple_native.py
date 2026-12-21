@@ -43,6 +43,7 @@ class TestV200AppleNativeContract(unittest.TestCase):
             "Sources/Services/ActivityMonitor.swift",
             "Sources/Services/HotKeyService.swift",
             "Sources/Services/InstanceStore.swift",
+            "Sources/Views/AetherAtmosphere.swift",
             "Sources/Views/LiquidGlassTheme.swift",
             "Sources/Views/InstanceSidebarView.swift",
             "Sources/Views/InstanceDetailView.swift",
@@ -68,26 +69,26 @@ class TestV200AppleNativeContract(unittest.TestCase):
         swift_files = read_swift_files()
         total_lines = sum(len(text.splitlines()) for text in swift_files.values())
         self.assertGreater(total_lines, 500, "Total Swift line count suspiciously low")
-        self.assertLess(total_lines, 3600, f"Total Swift line count ({total_lines}) exceeds 3600-line budget")
+        self.assertLess(total_lines, 6600, f"Total Swift line count ({total_lines}) exceeds 6600-line budget")
 
     def test_2_version_info_plist_release_notes_and_build_script(self):
         plist_data = plistlib.loads((ROOT / "Info.plist").read_bytes())
-        self.assertEqual(plist_data.get("CFBundleShortVersionString"), "2.0.4")
-        self.assertEqual(plist_data.get("CFBundleVersion"), "204")
+        self.assertEqual(plist_data.get("CFBundleShortVersionString"), "3.0.0")
+        self.assertEqual(plist_data.get("CFBundleVersion"), "300")
 
         release_notes = (ROOT / "RELEASE_NOTES.md").read_text(encoding="utf-8")
         self.assertTrue(
-            release_notes.lstrip().startswith("## v2.0.4 (Build 204) — 2026-12-20"),
-            "RELEASE_NOTES.md must start with v2.0.4 (Build 204) — 2026-12-20 heading",
+            release_notes.lstrip().startswith("## v3.0.0 (Build 300) — 2026-12-21"),
+            "RELEASE_NOTES.md must start with v3.0.0 (Build 300) — 2026-12-21 heading",
         )
-        for keyword in ("2.42.0", "31862464", "Liquid Glass", "Google 账号", "深色玻璃"):
-            self.assertIn(keyword, release_notes, f"RELEASE_NOTES.md missing key v2.0.4 summary topic: {keyword}")
+        for keyword in ("Color Study", "shouldBypassKeyring", "2.42.0", "31862464", "北欧峡湾", "AetherRoute"):
+            self.assertIn(keyword, release_notes, f"RELEASE_NOTES.md missing key v3.0.0 summary topic: {keyword}")
 
         main_view = (SOURCES / "Views/MainView.swift").read_text(encoding="utf-8")
         self.assertIn("CFBundleShortVersionString", main_view)
-        self.assertIn('?? "2.0.4"', main_view)
+        self.assertIn('?? "3.0.0"', main_view)
         for rel_path, content in read_swift_files().items():
-            self.assertNotIn('?? "2.0.3"', content, f"Stale fallback version 2.0.3 in {rel_path}")
+            self.assertNotIn('?? "2.0.4"', content, f"Stale fallback version 2.0.4 in {rel_path}")
 
         build_sh = (ROOT / "build.sh").read_text(encoding="utf-8")
         self.assertNotIn("manage_backups.py", build_sh)
@@ -143,16 +144,29 @@ class TestV200AppleNativeContract(unittest.TestCase):
         models_src = (SOURCES / "Models/InstanceModels.swift").read_text(encoding="utf-8")
         theme_body = extract_brace_block(models_src, r"enum\s+AppTheme\b")
         self.assertTrue(theme_body, "enum AppTheme definition not found in InstanceModels.swift")
-        for token in ("CaseIterable", "深色玻璃", "浅色", "跟随系统", "var colorScheme: ColorScheme?"):
+        for token in ("CaseIterable", "跟随系统", "浅色", "深色", "var colorScheme: ColorScheme?"):
             self.assertIn(token, theme_body)
-        for model_name in ("InstanceViewMode", "SidebarDestination", "ManagedInstance", "InstanceActivity", "InstanceAccountInfo", "TaskRunState"):
+        study_body = extract_brace_block(models_src, r"enum\s+AppColorStudy\b")
+        self.assertTrue(study_body, "enum AppColorStudy definition not found in InstanceModels.swift")
+        for token in ("纯净默认", "羊绒暖砂", "北欧峡湾", "黑曜松针", "京都抹茶"):
+            self.assertIn(token, study_body)
+        for model_name in ("AetherColorStudySpectrum", "AnimationStyle", "SourceCompatibilityMode", "InstanceViewMode", "SidebarDestination", "ManagedInstance", "InstanceActivity", "InstanceAccountInfo", "TaskRunState"):
             self.assertIn(model_name, models_src, f"Missing model type {model_name} in InstanceModels.swift")
+
+        atmosphere = (SOURCES / "Views/AetherAtmosphere.swift").read_text(encoding="utf-8")
+        for token in ("struct AetherWindowBackdropView", "struct AetherColorStudyPreviewCard", "CAGradientLayer", "CAShapeLayer"):
+            self.assertIn(token, atmosphere)
 
         glass_theme = (SOURCES / "Views/LiquidGlassTheme.swift").read_text(encoding="utf-8")
         for token in (
+            "enum AetherVisual",
             "struct TahoePalette",
             "tahoeLight",
             "tahoeDark",
+            "struct AetherLensSlider",
+            "struct AetherStatusBeacon",
+            "struct AetherOpticalMedallion",
+            "struct AetherCopyButton",
             "#available(macOS 26.0, *)",
             ".glassEffect(",
             "GlassEffectContainer",

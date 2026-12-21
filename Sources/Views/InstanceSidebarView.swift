@@ -7,24 +7,41 @@ struct InstanceSidebarView: View {
     @Binding var selection: SidebarDestination
     let onUpgradeAll: () -> Void
     let onOpenSettings: () -> Void
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    @Namespace private var sidebarNS
+    @State private var showStudyPopover = false
+    @State private var hoveredDestination: SidebarDestination?
+    @State private var isBrandHovered = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var activeTaskCount: Int { store.instances.filter { $0.running && store.activity(for: $0).state.isActiveTask }.count }
     private var unauthenticatedCount: Int { store.instances.filter { !store.account(for: $0).isLoggedIn }.count }
 
+    private var compatibilityColor: Color {
+        switch store.sourceCompatibilityMode {
+        case .verified: return palette.sysGreen
+        case .dynamicReady: return palette.accentPrimary
+        case .checking, .missingOriginal: return palette.sysOrange
+        case .incompatible: return palette.sysRed
+        }
+    }
+
+    private var statusSummary: String {
+        if store.runningCount == 0 { return "全部待机" }
+        if activeTaskCount > 0 { return "\(store.runningCount) 运行中 · \(activeTaskCount) 任务" }
+        return "\(store.runningCount) 运行中"
+    }
+
     var body: some View {
-        VStack(spacing: 0) {
-            HStack {
-                Spacer()
-                Text("v\(appVersion)")
-                    .font(.system(size: 10.5, weight: .medium, design: .monospaced)).monospacedDigit().foregroundStyle(palette.secondaryText)
-                    .padding(.horizontal, 7).frame(height: 20).background(Capsule(style: .continuous).fill(palette.pillBackground))
-            }
-            .padding(.horizontal, 12).frame(height: 38)
+        VStack(alignment: .leading, spacing: 0) {
+            brandHeader
+
+            AetherInstrumentHairline(color: palette.hairline, horizontalInset: AetherVisual.s3)
+                .padding(.bottom, AetherVisual.s1)
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    VStack(alignment: .leading, spacing: 2) {
+                    VStack(alignment: .leading, spacing: AetherVisual.sMicro) {
                         sectionHeader("实例概览")
                         sidebarItem(.all, label: "全部实例", symbol: "square.grid.2x2", dotColor: nil, count: store.instances.count)
                         sidebarItem(.running, label: "运行中", symbol: "play.circle", dotColor: nil, count: store.runningCount)
@@ -32,11 +49,12 @@ struct InstanceSidebarView: View {
                         sidebarItem(.unauthenticated, label: "未登录", symbol: "person.crop.circle.badge.exclamationmark", dotColor: nil, count: unauthenticatedCount)
                         sidebarItem(.upgradable, label: "可升级", symbol: "arrow.up.circle", dotColor: nil, count: store.pendingUpgrades.count)
                     }
-                    VStack(alignment: .leading, spacing: 2) {
+                    VStack(alignment: .leading, spacing: AetherVisual.sMicro) {
                         HStack {
                             sectionHeader("Google 账号")
                             Spacer()
-                            Text("\(store.accountGroups.count) 个").font(.system(size: 10.5)).monospacedDigit().foregroundStyle(palette.tertiaryText).padding(.trailing, 8)
+                            Text("\(store.accountGroups.count) 个").font(.system(size: 10.5)).monospacedDigit()
+                                .foregroundStyle(palette.tertiaryText).padding(.trailing, 8)
                         }
                         ForEach(store.accountGroups, id: \.email) { group in
                             let label = store.maskAccountEmails ? AccountDetector.maskEmail(group.email) : group.email
@@ -47,57 +65,281 @@ struct InstanceSidebarView: View {
                         }
                     }
                 }
-                .padding(.horizontal, 8).padding(.vertical, 4)
+                .padding(.horizontal, AetherVisual.s2).padding(.vertical, AetherVisual.s1)
             }
 
-            HairlineDivider(color: palette.hairline)
+            AetherInstrumentHairline(color: palette.hairline, horizontalInset: AetherVisual.s3)
 
-            VStack(spacing: 8) {
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack {
-                        HStack(spacing: 6) {
-                            Circle().fill(store.canUpgrade ? palette.sysGreen : palette.sysOrange).frame(width: 7, height: 7)
-                            Text("官方 v\(store.sourceVersion)").font(.system(size: 11.5, weight: .semibold)).monospacedDigit().foregroundStyle(palette.primaryText)
-                        }
-                        Spacer()
-                        Text(store.canUpgrade ? "已兼容" : store.compatibility).font(.system(size: 11)).foregroundStyle(palette.secondaryText)
-                    }
-                    if !store.pendingUpgrades.isEmpty && store.canUpgrade {
-                        Button(action: onUpgradeAll) { Text("升级全部 (\(store.pendingUpgrades.count))").frame(maxWidth: .infinity) }
-                            .buttonStyle(AppleButtonStyle(palette: palette, tone: .primary, compact: true)).disabled(store.busy)
+            mainInstanceStrip
+                .padding(.horizontal, AetherVisual.s2)
+                .padding(.vertical, AetherVisual.s2)
+
+            AetherInstrumentHairline(color: palette.hairline, horizontalInset: AetherVisual.s3)
+
+            footerControls
+                .padding(.horizontal, AetherVisual.s2)
+                .padding(.vertical, AetherVisual.s2)
+        }
+        .frame(width: 236)
+        .background(palette.sidebarGlassTint)
+        .overlay(alignment: .trailing) {
+            Rectangle().fill(palette.hairline).frame(width: 0.5)
+        }
+    }
+
+    private var brandHeader: some View {
+        Button {
+            withAnimation(AetherVisual.anim(AetherVisual.quickFade, reduceMotion: reduceMotion, style: store.animationStyle)) {
+                selection = .all
+            }
+        } label: {
+            HStack(spacing: AetherVisual.sRow) {
+                AetherBrandTile(size: 30)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Aether")
+                        .font(.system(size: 14, weight: .bold))
+                        .tracking(-0.3)
+                        .foregroundStyle(palette.primaryText)
+                    HStack(spacing: 4) {
+                        AetherStatusBeacon(
+                            color: activeTaskCount > 0 ? palette.accentPrimary : (store.runningCount > 0 ? palette.sysGreen : palette.tertiaryText),
+                            isConnected: store.runningCount > 0 && activeTaskCount == 0,
+                            isWorking: activeTaskCount > 0,
+                            size: 6,
+                            animationStyle: store.animationStyle
+                        )
+                        Text(statusSummary)
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(palette.secondaryText)
+                            .lineLimit(1)
                     }
                 }
-                .padding(10).background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(palette.pillBackground))
+                Spacer()
+            }
+            .padding(.horizontal, AetherVisual.s3)
+            .padding(.vertical, AetherVisual.s2)
+            .background(
+                isBrandHovered ? palette.interactiveRowHoverFill : Color.clear,
+                in: RoundedRectangle(cornerRadius: AetherVisual.cardRadius, style: .continuous)
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(AetherPressableButtonStyle())
+        .onHover { isBrandHovered = $0 }
+        .padding(.horizontal, AetherVisual.s1)
+        .padding(.top, AetherVisual.s2)
+        .padding(.bottom, AetherVisual.s1)
+    }
 
-                HStack(spacing: 6) {
-                    Button { withAnimation(.easeInOut(duration: 0.18)) { store.appTheme = palette.isDark ? .light : .dark } } label: {
-                        HStack(spacing: 5) {
-                            Image(systemName: palette.isDark ? "sun.max" : "moon.stars").font(.system(size: 11.5))
-                            Text(palette.isDark ? "浅色" : "深色玻璃")
+    private var mainInstanceStrip: some View {
+        let isChecking = store.sourceCompatibilityMode == .checking
+        let isIncompatible: Bool = { if case .incompatible = store.sourceCompatibilityMode { return true }; return false }()
+        return VStack(alignment: .leading, spacing: AetherVisual.s2) {
+            HStack(spacing: 6) {
+                AetherStatusBeacon(
+                    color: compatibilityColor,
+                    isConnected: store.canUpgrade && !isChecking,
+                    isWorking: isChecking,
+                    isFailed: isIncompatible,
+                    size: 6.5,
+                    animationStyle: store.animationStyle
+                )
+                Text("主实例 v\(store.sourceVersion)")
+                    .font(.system(size: 11.5, weight: .medium)).monospacedDigit()
+                    .foregroundStyle(palette.primaryText).lineLimit(1)
+                Spacer(minLength: 2)
+                Text(store.sourceCompatibilityMode.shortBadge)
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(compatibilityColor)
+                    .padding(.horizontal, 6).frame(height: 18)
+                    .background(palette.instrumentChipTrack, in: RoundedRectangle(cornerRadius: AetherVisual.badgeRadius, style: .continuous))
+                if isIncompatible {
+                    Button { store.recheckSourceCompatibility() } label: {
+                        Image(systemName: "arrow.clockwise").font(.system(size: 10, weight: .semibold)).foregroundStyle(palette.secondaryText)
+                    }
+                    .buttonStyle(.plain)
+                    .help("重新检测主实例兼容性")
+                }
+            }
+            .padding(.horizontal, 6)
+            .padding(.vertical, 4)
+
+            if !store.pendingUpgrades.isEmpty && store.canUpgrade {
+                Button(action: onUpgradeAll) {
+                    HStack(spacing: 5) {
+                        Image(systemName: "arrow.up.circle").font(.system(size: 11.5, weight: .semibold))
+                        Text("一键升级全部 (\(store.pendingUpgrades.count))")
+                    }
+                    .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(AppleButtonStyle(palette: palette, tone: .primary, compact: true))
+                .disabled(store.busy)
+            }
+        }
+        .help(store.sourceCompatibilityDetail.isEmpty ? store.sourceCompatibilityMode.statusLabel : "\(store.sourceCompatibilityMode.statusLabel)：\(store.sourceCompatibilityDetail)")
+    }
+
+    private var footerControls: some View {
+        VStack(spacing: AetherVisual.s1) {
+            Button { showStudyPopover.toggle() } label: {
+                HStack(spacing: 8) {
+                    HStack(spacing: 0) {
+                        ForEach(Array(store.colorStudy.tierList.enumerated()), id: \.offset) { _, rgb in
+                            Rectangle().fill(rgb.color())
                         }
-                        .frame(maxWidth: .infinity)
+                    }
+                    .frame(width: 28, height: 12)
+                    .clipShape(RoundedRectangle(cornerRadius: 3, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 3, style: .continuous).strokeBorder(Color.black.opacity(0.16), lineWidth: 0.5))
+
+                    Text(store.colorStudy.title)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(palette.primaryText)
+                        .lineLimit(1)
+                    Spacer()
+                    Image(systemName: "chevron.up.chevron.down").font(.system(size: 9.5)).foregroundStyle(palette.tertiaryText)
+                }
+                .padding(.horizontal, 8).frame(height: 28)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(AetherInteractiveRowButtonStyle(palette: palette, isActive: showStudyPopover, cornerRadius: AetherVisual.controlRadius))
+            .popover(isPresented: $showStudyPopover, arrowEdge: .top) { colorStudyPopover }
+
+            HStack {
+                Button(action: onOpenSettings) {
+                    HStack(spacing: 7) {
+                        AetherSidebarSymbol(symbol: "gearshape", isSelected: false, palette: palette, size: 14)
+                        Text("设置").font(.system(size: 12.5, weight: .medium)).foregroundStyle(palette.primaryText)
+                    }
+                    .padding(.horizontal, 8).frame(height: 28)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(AetherInteractiveRowButtonStyle(palette: palette, cornerRadius: AetherVisual.controlRadius))
+                .help("设置 (⌘,)")
+
+                Spacer()
+
+                Text("v\(appVersion)")
+                    .font(.system(size: 11, weight: .medium, design: .monospaced)).monospacedDigit()
+                    .foregroundStyle(palette.secondaryText)
+                    .padding(.horizontal, 7).frame(height: 22)
+                    .background(palette.instrumentChipTrack, in: RoundedRectangle(cornerRadius: AetherVisual.controlRadius, style: .continuous))
+            }
+        }
+    }
+
+    private var colorStudyPopover: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("色彩研究 · Color Study").font(.system(size: 12.5, weight: .semibold)).foregroundStyle(palette.primaryText)
+                Spacer()
+                if !store.isColorStudyDefault {
+                    Button("重置") {
+                        withAnimation(AetherVisual.anim(AetherVisual.gentleSpring, reduceMotion: reduceMotion, style: store.animationStyle)) {
+                            store.resetColorStudyToDefault()
+                        }
                     }
                     .buttonStyle(AppleButtonStyle(palette: palette, tone: .secondary, compact: true))
-
-                    Button(action: onOpenSettings) { Image(systemName: "gearshape").font(.system(size: 12)) }
-                        .buttonStyle(AppleButtonStyle(palette: palette, tone: .secondary, compact: true)).help("设置 (⌘,)")
                 }
-                .liquidGlassGroup(spacing: 6)
             }
-            .padding(10)
-        }
-        .frame(width: 232)
-        .background {
-            if !reduceTransparency {
-                VisualEffectBacking(material: .sidebar, blendingMode: .behindWindow).overlay(palette.sidebarGlassTint)
-            } else {
-                palette.groupBackground
+
+            AetherColorStudyPreviewCard(
+                style: store.colorStudy,
+                position: store.colorStudyPosition,
+                isMotionEnabled: store.livingMotionEnabled,
+                height: 92,
+                onScrubPosition: { store.colorStudyPosition = $0 }
+            )
+
+            // Appearance 3-way selector
+            HStack(spacing: 2) {
+                ForEach(AppTheme.allCases) { mode in
+                    let selected = store.appTheme == mode
+                    Button {
+                        withAnimation(AetherVisual.anim(AetherVisual.quickFade, reduceMotion: reduceMotion, style: store.animationStyle)) {
+                            store.appTheme = mode
+                        }
+                    } label: {
+                        Text(mode.title)
+                            .font(.system(size: 11.5, weight: selected ? .semibold : .medium))
+                            .foregroundStyle(selected ? palette.primaryText : palette.secondaryText)
+                            .frame(maxWidth: .infinity).frame(height: 24)
+                            .background(selected ? palette.instrumentChipSelected : .clear, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(selected ? palette.instrumentChipSelectedStroke : .clear, lineWidth: 0.5))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(2)
+            .background(palette.instrumentChipTrack, in: RoundedRectangle(cornerRadius: AetherVisual.controlRadius, style: .continuous))
+
+            // Classic default row
+            Button {
+                withAnimation(AetherVisual.anim(AetherVisual.gentleSpring, reduceMotion: reduceMotion, style: store.animationStyle)) {
+                    store.colorStudy = .classic
+                }
+            } label: {
+                HStack(spacing: 8) {
+                    HStack(spacing: 0) {
+                        ForEach(Array(AppColorStudy.classic.tierList.enumerated()), id: \.offset) { _, rgb in
+                            Rectangle().fill(rgb.color())
+                        }
+                    }
+                    .frame(width: 34, height: 14).clipShape(RoundedRectangle(cornerRadius: 3, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 3, style: .continuous).strokeBorder(Color.black.opacity(0.14), lineWidth: 0.5))
+                    Text(AppColorStudy.classic.title).font(.system(size: 12, weight: store.colorStudy == .classic ? .semibold : .medium)).foregroundStyle(palette.primaryText)
+                    Spacer()
+                    if store.colorStudy == .classic {
+                        Image(systemName: "checkmark.circle.fill").font(.system(size: 12)).foregroundStyle(palette.instrumentInkPrimary)
+                    }
+                }
+                .padding(.horizontal, 8).frame(height: 28)
+            }
+            .buttonStyle(AetherInteractiveRowButtonStyle(palette: palette, isActive: store.colorStudy == .classic, cornerRadius: AetherVisual.controlRadius))
+
+            // 5×2 Color Study swatch grid
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 5), spacing: 6) {
+                ForEach(AppColorStudy.spectrumStudies) { study in
+                    let selected = store.colorStudy == study
+                    Button {
+                        withAnimation(AetherVisual.anim(AetherVisual.gentleSpring, reduceMotion: reduceMotion, style: store.animationStyle)) {
+                            store.colorStudy = study
+                        }
+                    } label: {
+                        VStack(spacing: 4) {
+                            HStack(spacing: 0) {
+                                ForEach(Array(study.tierList.enumerated()), id: \.offset) { _, rgb in
+                                    Rectangle().fill(rgb.color())
+                                }
+                            }
+                            .frame(height: 16).clipShape(RoundedRectangle(cornerRadius: 3.5, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: 3.5, style: .continuous).strokeBorder(Color.black.opacity(0.12), lineWidth: 0.5))
+                            Text(study.studyNumber).font(.system(size: 9.5, weight: selected ? .bold : .medium, design: .monospaced)).monospacedDigit()
+                                .foregroundStyle(selected ? palette.primaryText : palette.tertiaryText)
+                        }
+                        .padding(4)
+                        .background(selected ? palette.instrumentChipSelected : palette.instrumentChipTrack, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(selected ? palette.instrumentInkPrimary : palette.hairline, lineWidth: selected ? 1.2 : 0.5))
+                    }
+                    .buttonStyle(.plain)
+                    .help("\(study.title) — \(study.subtitle)")
+                }
+            }
+
+            if store.colorStudy.isSpectrumTheme {
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack {
+                        Text("色阶位置").font(.system(size: 11, weight: .medium)).foregroundStyle(palette.secondaryText)
+                        Spacer()
+                        Text("\(Int((store.colorStudyPosition * 100).rounded()))%").font(.system(size: 11, weight: .medium, design: .monospaced)).monospacedDigit().foregroundStyle(palette.primaryText)
+                    }
+                    AetherLensSlider(value: $store.colorStudyPosition, in: 0...1, palette: palette, step: 0.01)
+                }
             }
         }
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(palette.glassBorder, lineWidth: 0.75))
-        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .shadow(color: palette.cardShadow.opacity(1.5), radius: 8, y: 2)
-        .padding(.leading, 10).padding(.vertical, 10)
+        .padding(14)
+        .frame(width: 318)
+        .background(palette.popoverFill)
     }
 
     private func sectionHeader(_ title: String) -> some View {
@@ -106,24 +348,45 @@ struct InstanceSidebarView: View {
 
     private func sidebarItem(_ dest: SidebarDestination, label: String, symbol: String?, dotColor: Color?, count: Int) -> some View {
         let selected = selection == dest
+        let hovered = hoveredDestination == dest && !selected
         let isAccountMail = symbol == nil && dest != .unauthenticatedAccounts
-        return Button { selection = dest } label: {
-            HStack(spacing: 8) {
+        return Button {
+            withAnimation(AetherVisual.anim(AetherVisual.gentleSpring, reduceMotion: reduceMotion, style: store.animationStyle)) {
+                selection = dest
+            }
+        } label: {
+            HStack(spacing: AetherVisual.s2) {
                 if let symbol {
-                    Image(systemName: symbol).font(.system(size: 12.5, weight: .medium)).foregroundStyle(selected ? .white : palette.sysBlue).frame(width: 16)
+                    AetherSidebarSymbol(symbol: symbol, isSelected: selected || hovered, palette: palette)
                 } else if let dotColor {
-                    Circle().fill(selected ? .white : dotColor).frame(width: 6, height: 6)
+                    Circle().fill(dotColor).frame(width: 6, height: 6).frame(width: 16)
                 }
-                Text(label).font(.system(size: symbol == nil ? 11.5 : 12.5, weight: selected ? .semibold : .medium, design: isAccountMail ? .monospaced : .default))
-                    .foregroundStyle(selected ? .white : palette.primaryText).lineLimit(1).truncationMode(.middle)
+                Text(label)
+                    .font(.system(size: symbol == nil ? 11.5 : 12.5, weight: selected ? .semibold : .medium, design: isAccountMail ? .monospaced : .default))
+                    .foregroundStyle((selected || hovered) ? palette.primaryText : palette.secondaryText)
+                    .lineLimit(1).truncationMode(.middle)
                 Spacer(minLength: 4)
                 Text("\(count)").font(.system(size: 11, weight: .medium)).monospacedDigit()
-                    .foregroundStyle(selected ? Color.white.opacity(0.92) : palette.tertiaryText)
+                    .foregroundStyle(selected ? palette.primaryText.opacity(0.82) : palette.tertiaryText)
             }
-            .padding(.horizontal, 9).frame(height: symbol == nil ? 28 : 30)
-            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(selected ? palette.sysBlue : Color.clear))
+            .padding(.horizontal, AetherVisual.sRow).frame(height: symbol == nil ? 28 : 30)
+            .background {
+                if selected {
+                    RoundedRectangle(cornerRadius: AetherVisual.sidebarSelectionRadius, style: .continuous)
+                        .fill(palette.instrumentChipSelected)
+                        .overlay(RoundedRectangle(cornerRadius: AetherVisual.sidebarSelectionRadius, style: .continuous).strokeBorder(palette.instrumentChipSelectedStroke, lineWidth: 0.5))
+                        .matchedGeometryEffect(id: "sidebarSelection", in: sidebarNS)
+                } else if hovered {
+                    RoundedRectangle(cornerRadius: AetherVisual.sidebarSelectionRadius, style: .continuous)
+                        .fill(palette.interactiveRowHoverFill)
+                        .overlay(RoundedRectangle(cornerRadius: AetherVisual.sidebarSelectionRadius, style: .continuous).strokeBorder(palette.interactiveRowHoverStroke, lineWidth: 0.5))
+                }
+            }
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(AetherPressableButtonStyle())
+        .onHover { isOver in
+            if isOver { hoveredDestination = dest } else if hoveredDestination == dest { hoveredDestination = nil }
+        }
     }
 }

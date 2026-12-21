@@ -15,8 +15,12 @@ import tempfile
 import time
 from datetime import datetime
 
-from create_instance import (APP_SUPPORT, KNOWN, PATCH_VERSION, digest, needs_local_network_patch, needs_patch_refresh,
-                             patch_asar, patch_macho_uuid, replace_credential_namespace, replace_once, require, run, sign_bundle, operation_lock)
+from create_instance import (APP_SUPPORT, KNOWN, PATCH_VERSION, digest, find_keyring_bypass_offset, inspect_source,
+                             needs_local_network_patch, needs_patch_refresh, patch_asar, patch_macho_uuid,
+                             replace_credential_namespace, replace_once, require, run, sign_bundle,
+                             operation_lock, validate_keyring_prologue)
+
+_LAST_ADAPTATION = {}
 
 KEY_PATTERN = re.compile(rb"[a-z0-9-]{6}-standalone-oauth-token")
 WORDS = {
@@ -27,20 +31,9 @@ REGISTER = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchS
 
 
 def source_info(source):
-    require(sys.platform == "darwin" and os.uname().machine == "arm64", "仅支持 Apple Silicon Mac")
-    info = plistlib.loads((source / "Contents/Info.plist").read_bytes())
-    version = info.get("CFBundleShortVersionString")
-    require(info.get("CFBundleIdentifier") == "com.google.antigravity", "请选择官方原版 Antigravity.app")
-    require(version in KNOWN, f"原版 {version} 尚未经过适配验证")
-    signature = run("codesign", "-dv", "--verbose=4", str(source)).stderr
-    require("TeamIdentifier=EQHXZ8M8AV" in signature and "arm64" in signature,
-            "原版签名或架构不符合要求")
-    run("codesign", "--verify", "--deep", "--strict", str(source))
-    expected = KNOWN[version]
-    require(digest(source / "Contents/Resources/app.asar") == expected["asar"], "原版 ASAR 哈希不匹配")
-    require(digest(source / "Contents/Resources/bin/language_server") == expected["language_server"],
-            "原版语言服务哈希不匹配")
-    return version
+    adaptation = inspect_source(source, verify_deep_signature=True, run_cmd=run)
+    _LAST_ADAPTATION[str(source)] = adaptation
+    return adaptation["version"]
 
 
 def discover():
@@ -104,8 +97,14 @@ def build(source, target, instance, version, signing_dir):
     info_path.write_bytes(plistlib.dumps(info))
     server_path = target / "Contents/Resources/bin/language_server"
     server = bytearray(server_path.read_bytes())
-    at = KNOWN[version]["keyring_bypass_offset"]
-    require(server[at:at + 12] == bytes.fromhex("900b40f9f1c301d13f0210eb"),
+    adaptation = _LAST_ADAPTATION.get(str(source))
+    if adaptation and adaptation.get("keyring_bypass_offset") is not None:
+        at = adaptation["keyring_bypass_offset"]
+    elif version in KNOWN:
+        at = KNOWN[version]["keyring_bypass_offset"]
+    else:
+        at, _ = find_keyring_bypass_offset(bytes(server))
+    require(validate_keyring_prologue(server, at),
             f"凭据存储结构不匹配：{name}")
     server[at:at + 16] = struct.pack("<4I", 0xd2800020, 0xaa1f03e1, 0xaa1f03e2, 0xd65f03c0)
     server = replace_credential_namespace(server, instance["key"], "credential key")
@@ -206,6 +205,10 @@ def get_running_instances(instances):
 def upgrade_all(source, dry_run=False, only_indices=None, build_only=False, skip_backup=True, force=False):
     print("[PROGRESS:5] 正在验证主程序版本与签名完整性...", flush=True)
     version = source_info(source)
+    adaptation = _LAST_ADAPTATION.get(str(source))
+    if adaptation:
+        mode_desc = "已验证版本" if adaptation.get("mode") == "verified" else f"动态引擎自动适配（{hex(adaptation['keyring_bypass_offset'])}）"
+        print(f"主实例适配模式：{mode_desc}", flush=True)
     instances = discover()
     pending = [item for item in instances if (version_tuple(item["version"]) < version_tuple(version) or ((force or item.get("needs_local_network_patch", False) or item.get("needs_patch_refresh", False)) and version_tuple(item["version"]) == version_tuple(version))) and (only_indices is None or item["index"] in only_indices)]
     print(f"[PROGRESS:12] 本机主实例：{version}；发现 {len(instances)} 个副本；待升级/重适配 {len(pending)} 个", flush=True)
@@ -281,7 +284,12 @@ def upgrade_all(source, dry_run=False, only_indices=None, build_only=False, skip
             record = records[item["index"]].copy()
             record.update({"index": item["index"], "name": item["name"], "app": str(item["app"]),
                            "profile": str(item["profile"]), "version": version, "scheme": scheme,
-                           "source_asar_sha256": KNOWN[version]["asar"],
+                           "source_asar_sha256": (
+                               adaptation["asar_sha256"] if adaptation and adaptation.get("asar_sha256")
+                               else KNOWN[version]["asar"] if version in KNOWN
+                               else digest(source / "Contents/Resources/app.asar") if (source / "Contents/Resources/app.asar").is_file()
+                               else ""
+                           ),
                            "login_verified": False})
             if backup_dir is not None:
                 record["upgrade_backup"] = str(backup_dir)

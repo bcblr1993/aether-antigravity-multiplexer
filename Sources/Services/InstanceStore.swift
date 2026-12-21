@@ -35,6 +35,43 @@ final class InstanceStore: ObservableObject {
     @Published var appTheme: AppTheme {
         didSet { UserDefaults.standard.set(appTheme.rawValue, forKey: "appTheme") }
     }
+    @Published var colorStudy: AppColorStudy {
+        didSet { UserDefaults.standard.set(colorStudy.rawValue, forKey: "aetherColorStudy") }
+    }
+    @Published var colorStudyPosition: Double {
+        didSet {
+            let clamped = min(max(colorStudyPosition, 0.0), 1.0)
+            if clamped != colorStudyPosition { colorStudyPosition = clamped; return }
+            UserDefaults.standard.set(clamped, forKey: "aetherColorStudyPosition")
+        }
+    }
+    @Published var livingMotionEnabled: Bool {
+        didSet { UserDefaults.standard.set(livingMotionEnabled, forKey: "aetherLivingMotionEnabled") }
+    }
+    @Published var windowTransparency: Double {
+        didSet {
+            let clamped = min(max(windowTransparency, 0.0), 1.0)
+            if clamped != windowTransparency { windowTransparency = clamped; return }
+            UserDefaults.standard.set(clamped, forKey: "aetherWindowTransparency")
+        }
+    }
+    @Published var animationStyle: AnimationStyle {
+        didSet { UserDefaults.standard.set(animationStyle.rawValue, forKey: "animationStyle") }
+    }
+
+    var colorStudySnapshot: AetherColorStudySnapshot {
+        AetherColorStudySnapshot(style: colorStudy, position: colorStudyPosition, isMotionEnabled: livingMotionEnabled)
+    }
+
+    var isColorStudyDefault: Bool {
+        colorStudy == .classic && abs(colorStudyPosition - AetherColorStudySnapshot.defaultPosition) < 0.005 && livingMotionEnabled
+    }
+
+    func resetColorStudyToDefault() {
+        colorStudy = .classic
+        colorStudyPosition = AetherColorStudySnapshot.defaultPosition
+        livingMotionEnabled = true
+    }
     @Published var viewMode: InstanceViewMode {
         didSet { UserDefaults.standard.set(viewMode.rawValue, forKey: "instanceViewMode") }
     }
@@ -59,6 +96,9 @@ final class InstanceStore: ObservableObject {
 
     @Published var sourceVersion: String = "—"
     @Published var compatibility: String = "检查中"
+    @Published var sourceCompatibilityMode: SourceCompatibilityMode = .checking
+    @Published var sourceCompatibilityDetail: String = ""
+    @Published var detectedBypassOffset: Int? = nil
     @Published var busy: Bool = false
     @Published var operationProgress: Double? = nil
     @Published var operationStage: String = ""
@@ -88,7 +128,11 @@ final class InstanceStore: ObservableObject {
     private var telemetryTickCount = 0
     private var lastRefreshTime: Date?
     private var isScanningDisk = false
+    private var isProbingSource = false
+    private var activeProbeFingerprint: String?
+    private var sourceProbeCache: [String: [String: Any]] = [:]
     private var workspaceDebounceTask: Task<Void, Never>?
+    private static let sourceProbeCacheKey = "sourceProbeCacheV1"
     private static let requiredPatchVersion = 2
 
     nonisolated private static let cdpSession: URLSession = {
@@ -118,7 +162,23 @@ final class InstanceStore: ObservableObject {
         }
 
         self.appTheme = AppTheme(rawValue: defaults.string(forKey: "appTheme") ?? "") ?? .system
+        self.colorStudy = AppColorStudy(rawValue: defaults.string(forKey: "aetherColorStudy") ?? "") ?? .classic
+        if defaults.object(forKey: "aetherColorStudyPosition") != nil {
+            self.colorStudyPosition = min(max(defaults.double(forKey: "aetherColorStudyPosition"), 0.0), 1.0)
+        } else {
+            self.colorStudyPosition = AetherColorStudySnapshot.defaultPosition
+        }
+        self.livingMotionEnabled = defaults.object(forKey: "aetherLivingMotionEnabled") as? Bool ?? true
+        if defaults.object(forKey: "aetherWindowTransparency") != nil {
+            self.windowTransparency = min(max(defaults.double(forKey: "aetherWindowTransparency"), 0.0), 1.0)
+        } else {
+            self.windowTransparency = 0.35
+        }
+        self.animationStyle = AnimationStyle(rawValue: defaults.string(forKey: "animationStyle") ?? "") ?? .vivid
         self.viewMode = InstanceViewMode(rawValue: defaults.string(forKey: "instanceViewMode") ?? "") ?? .split
+        if let rawCache = defaults.dictionary(forKey: Self.sourceProbeCacheKey) as? [String: [String: Any]] {
+            self.sourceProbeCache = rawCache
+        }
         self.maskAccountEmails = defaults.object(forKey: "maskAccountEmails") as? Bool ?? false
         self.globalHotkeysEnabled = defaults.object(forKey: "globalHotkeysEnabled") as? Bool ?? true
         self.notificationsEnabled = defaults.object(forKey: "notificationsEnabled") as? Bool ?? true
@@ -193,7 +253,117 @@ final class InstanceStore: ObservableObject {
         }
     }
 
-    var canUpgrade: Bool { compatibility == "已支持本机版本" }
+    var canUpgrade: Bool { sourceCompatibilityMode.canAdapt }
+
+    private static func sourceFingerprint(for source: ManagedInstance) -> String {
+        let fm = FileManager.default
+        let asarURL = source.path.appendingPathComponent("Contents/Resources/app.asar")
+        let lsURL = source.path.appendingPathComponent("Contents/Resources/bin/language_server")
+        let asarMtime = (try? fm.attributesOfItem(atPath: asarURL.path)[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0
+        let lsMtime = (try? fm.attributesOfItem(atPath: lsURL.path)[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0
+        return "\(source.path.path)|\(source.version)|\(Int(asarMtime))|\(Int(lsMtime))"
+    }
+
+    private func applyProbeResult(_ payload: [String: Any], fingerprint: String) {
+        let isCompatible = (payload["compatible"] as? Bool) ?? false
+        let modeStr = (payload["mode"] as? String) ?? ""
+        let reason = (payload["reason"] as? String) ?? ""
+        let symbol = (payload["symbol"] as? String) ?? ""
+        let offset = (payload["keyring_bypass_offset"] as? NSNumber)?.intValue
+        if isCompatible {
+            if modeStr == "verified" {
+                sourceCompatibilityMode = .verified
+                let hexPart = offset.map { String(format: "0x%x", $0) } ?? ""
+                sourceCompatibilityDetail = hexPart.isEmpty ? "官方哈希已匹配验证表" : "已验证哈希与偏移 \(hexPart)"
+            } else {
+                sourceCompatibilityMode = .dynamicReady(offset: offset)
+                let hexPart = offset.map { String(format: "0x%x", $0) } ?? "—"
+                sourceCompatibilityDetail = symbol.isEmpty ? "动态定位偏移 \(hexPart)" : "动态定位 \(symbol.split(separator: ".").last.map(String.init) ?? symbol) @ \(hexPart)"
+            }
+            detectedBypassOffset = offset
+            compatibility = sourceCompatibilityMode.statusLabel
+        } else {
+            sourceCompatibilityMode = .incompatible(reason)
+            sourceCompatibilityDetail = reason
+            detectedBypassOffset = nil
+            compatibility = "结构不兼容"
+        }
+        sourceProbeCache[fingerprint] = payload
+        if sourceProbeCache.count > 12 {
+            let sortedKeys = sourceProbeCache.keys.sorted()
+            for key in sortedKeys.prefix(sourceProbeCache.count - 12) {
+                sourceProbeCache.removeValue(forKey: key)
+            }
+        }
+        UserDefaults.standard.set(sourceProbeCache, forKey: Self.sourceProbeCacheKey)
+    }
+
+    func probeSourceCompatibility(for source: ManagedInstance, force: Bool = false) {
+        let fingerprint = Self.sourceFingerprint(for: source)
+        if !force, let cached = sourceProbeCache[fingerprint] {
+            applyProbeResult(cached, fingerprint: fingerprint)
+            return
+        }
+        if isProbingSource && activeProbeFingerprint == fingerprint && !force { return }
+        guard let script = Bundle.main.url(forResource: "create_instance", withExtension: "py") else {
+            sourceCompatibilityMode = .incompatible("应用缺少适配检测组件")
+            sourceCompatibilityDetail = "应用缺少适配检测组件"
+            compatibility = "结构不兼容"
+            return
+        }
+        isProbingSource = true
+        activeProbeFingerprint = fingerprint
+        if supportedVersions.contains(source.version) && !force {
+            sourceCompatibilityMode = .verified
+            compatibility = "已验证本机版本"
+        } else {
+            sourceCompatibilityMode = .checking
+            compatibility = "正在检测主实例"
+            sourceCompatibilityDetail = "正在动态解析主实例二进制与 ASAR 锚点…"
+        }
+        let sourcePath = source.path.path
+        Task.detached(priority: .utility) {
+            let proc = Process()
+            let pipe = Pipe()
+            proc.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
+            proc.arguments = [script.path, "--inspect-source", sourcePath]
+            proc.standardOutput = pipe
+            proc.standardError = FileHandle.nullDevice
+            var parsed: [String: Any]?
+            do {
+                try proc.run()
+                try? pipe.fileHandleForWriting.close()
+                let data = pipe.fileHandleForReading.readDataToEndOfFile()
+                proc.waitUntilExit()
+                try? pipe.fileHandleForReading.close()
+                if let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+                    parsed = json
+                }
+            } catch {
+                parsed = ["compatible": false, "mode": "incompatible", "reason": "检测脚本启动失败：\(error.localizedDescription)"]
+            }
+            let finalPayload = parsed ?? ["compatible": false, "mode": "incompatible", "reason": "无法解析主实例检测结果"]
+            await MainActor.run { [weak self] in
+                guard let self else { return }
+                self.isProbingSource = false
+                if self.activeProbeFingerprint == fingerprint || force {
+                    self.activeProbeFingerprint = nil
+                    self.applyProbeResult(finalPayload, fingerprint: fingerprint)
+                }
+            }
+        }
+    }
+
+    func recheckSourceCompatibility() {
+        guard let source = instances.first(where: { $0.isOriginal }) else {
+            refresh(force: true)
+            return
+        }
+        let fingerprint = Self.sourceFingerprint(for: source)
+        sourceProbeCache.removeValue(forKey: fingerprint)
+        UserDefaults.standard.set(sourceProbeCache, forKey: Self.sourceProbeCacheKey)
+        probeSourceCompatibility(for: source, force: true)
+    }
     static func nextAvailableIndex(
         usedIndices: Set<Int>,
         homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser,
@@ -424,9 +594,13 @@ final class InstanceStore: ObservableObject {
             accounts = AccountDetector.detectAll(for: sorted)
             if let source = sorted.first(where: { $0.isOriginal }) {
                 sourceVersion = source.version
-                compatibility = supportedVersions.contains(source.version) ? "已支持本机版本" : "版本待适配"
+                probeSourceCompatibility(for: source)
             } else {
-                sourceVersion = "—"; compatibility = "需要官方原版"
+                sourceVersion = "—"
+                sourceCompatibilityMode = .missingOriginal
+                sourceCompatibilityDetail = ""
+                detectedBypassOffset = nil
+                compatibility = "需要官方原版"
             }
         }
         refreshTelemetry(force: true)
@@ -761,12 +935,28 @@ final class InstanceStore: ObservableObject {
         }
     }
 
-    func upgrade(_ selected: [ManagedInstance]) {
-        guard !busy, !selected.isEmpty, selected.allSatisfy({ pendingUpgrades.contains($0) }) else { return }
+    func upgrade(_ selected: [ManagedInstance], createBackup: Bool = false, force: Bool = false) {
+        guard !busy, !selected.isEmpty, canUpgrade else { return }
+        if force {
+            guard selected.allSatisfy({ !$0.isOriginal }) else { return }
+        } else {
+            guard selected.allSatisfy({ pendingUpgrades.contains($0) }) else { return }
+        }
         guard let script = Bundle.main.url(forResource: "upgrade_all", withExtension: "py") else { error = "应用缺少升级组件。"; return }
         let sourcePath = instances.first(where: { $0.isOriginal })?.path.path ?? "/Applications/Antigravity.app"
-        runScript(script, arguments: ["--source", sourcePath, "--only-indices", selected.map { String($0.index) }.joined(separator: ","), "--skip-backup"],
-                  starting: "正在检查本机主实例和选定副本；⚡️ 已跳过备份直接替换…\n")
+        var args = ["--source", sourcePath, "--only-indices", selected.map { String($0.index) }.joined(separator: ","), createBackup ? "--backup" : "--skip-backup"]
+        if force { args.append("--force") }
+        let startMsg: String
+        if force && createBackup {
+            startMsg = "正在基于主实例重新构建并备份选定副本…\n"
+        } else if force {
+            startMsg = "正在基于主实例重新适配并替换选定副本…\n"
+        } else if createBackup {
+            startMsg = "正在检查本机主实例和选定副本；将创建安全备份后原子替换…\n"
+        } else {
+            startMsg = "正在检查本机主实例和选定副本；⚡️ 已跳过备份直接替换…\n"
+        }
+        runScript(script, arguments: args, starting: startMsg)
     }
 
     func clearWorkspace(_ item: ManagedInstance) {

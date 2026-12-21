@@ -11,17 +11,145 @@ from create_instance import KNOWN
 from upgrade_all import source_info
 
 
+def _make_synthetic_asar(paths_js=None, main_js=None, ls_js=None, updater_js=None):
+    import hashlib
+    files_map = {
+        "dist/paths.js": paths_js if paths_js is not None else "path.join(os.homedir(), '.gemini', 'antigravity');\n",
+        "dist/main.js": main_js if main_js is not None else "const gotTheLock = electron_1.app.requestSingleInstanceLock();\n",
+        "dist/languageServer.js": ls_js if ls_js is not None else (
+            "const args = [\n            ...(0, lsDefaults_1.baseLsArgs)({\n"
+            "const env = { ...process.env, ...loginShellEnv };\n"
+        ),
+        "dist/updater.js": updater_js if updater_js is not None else "function initAutoUpdater(isHeadless, settingsService) {\n}\n",
+    }
+    header = {"files": {"dist": {"files": {}}}}
+    parts = []
+    offset = 0
+    for rel, content in files_map.items():
+        name = rel.split("/", 1)[1]
+        raw = content.encode("utf-8")
+        header["files"]["dist"]["files"][name] = {
+            "offset": str(offset),
+            "size": len(raw),
+            "integrity": {"algorithm": "SHA256", "hash": hashlib.sha256(raw).hexdigest(), "blockSize": 4194304, "blocks": [hashlib.sha256(raw).hexdigest()]},
+        }
+        parts.append(raw)
+        offset += len(raw)
+    import struct
+    header_json = json.dumps(header, separators=(",", ":")).encode("utf-8")
+    payload = struct.pack("<I", len(header_json)) + header_json
+    payload += b"\0" * (-len(payload) % 4)
+    packed = struct.pack("<I", len(payload)) + payload
+    return struct.pack("<II", 4, len(packed)) + packed + b"".join(parts)
+
+
+def _make_synthetic_macho_go(
+    pcln_magic=0xFFFFFFF1,
+    target_symbol=b"google3/pkg/codeassistclient.shouldBypassKeyring",
+    extra_symbols=(
+        b"google3/pkg/codeassistclient.shouldBypassKeyring.func1",
+        b"google3/pkg/codeassistclient.shouldBypassKeyring.deferwrap2",
+    ),
+    prologue=None,
+    extra_tail=b"jetski-standalone-oauth-token:jetski-standalone-oauth-token-unified:https://antigravity.google/auth-success?app=%s",
+    text_addr=0x100001000,
+    text_start=0,
+    sect_name=b"__lrodata_gopcln",
+):
+    import struct
+    if prologue is None:
+        # ldr x16, [x28, #16]; sub x17, sp, #0x90; cmp x17, x16; b.ls +0x10
+        prologue = struct.pack("<4I", 0xF9400B90, 0xD10243F1, 0xEB10023F, 0x54000089)
+    # Build text segment: 16 bytes dummy + target func (32 bytes) + extra funcs (32 bytes each)
+    func0 = b"\x1f\x20\x03\xd5" * 4
+    target_body = prologue + b"\x00" * 16
+    extra_bodies = [b"\x1f\x20\x03\xd5" * 8 for _ in extra_symbols]
+    text_bytes = func0 + target_body + b"".join(extra_bodies)
+    target_entryoff = len(func0)
+
+    # Build funcnames table
+    symbols = [b"runtime.main"]
+    if target_symbol is not None:
+        symbols.append(target_symbol)
+    symbols.extend(extra_symbols)
+    funcnames = b""
+    name_offsets = []
+    for sym in symbols:
+        name_offsets.append(len(funcnames))
+        funcnames += sym + b"\x00"
+    while len(funcnames) % 8 != 0:
+        funcnames += b"\x00"
+
+    nfunc = len(symbols)
+    funcname_off = 72
+    pcln_table_off = funcname_off + len(funcnames)
+
+    # Build entry offsets
+    entries = []
+    cur_off = 0
+    sizes = [len(func0)]
+    if target_symbol is not None:
+        sizes.append(len(target_body))
+    sizes.extend([32] * len(extra_symbols))
+    for sz in sizes:
+        entries.append(cur_off)
+        cur_off += sz
+
+    # Build functab: (nfunc + 1) entries of <2I, followed by _func structs (<Ii)
+    functab = bytearray()
+    func_structs = bytearray()
+    structs_base = (nfunc + 1) * 8
+    for i in range(nfunc):
+        funcoff = structs_base + len(func_structs)
+        functab += struct.pack("<2I", entries[i], funcoff)
+        func_structs += struct.pack("<Ii", entries[i], name_offsets[i])
+    functab += struct.pack("<2I", cur_off, 0)  # sentinel entry
+    pcln_table = bytes(functab + func_structs)
+
+    pcln_header = struct.pack("<I4B", pcln_magic, 0, 0, 4, 8) + struct.pack(
+        "<8Q", nfunc, 1, text_start, funcname_off, funcname_off, funcname_off, funcname_off, pcln_table_off
+    )
+    pcln_bytes = pcln_header + funcnames + pcln_table
+
+    # Mach-O header + 1 LC_SEGMENT_64 (72 + 2*80 = 232 bytes)
+    cmdsize = 72 + 2 * 80
+    text_fileoff = 32 + cmdsize
+    # pad text_fileoff to 16 bytes
+    pad_len = (-text_fileoff) % 16
+    text_fileoff += pad_len
+    pcln_fileoff = text_fileoff + len(text_bytes)
+    pad_tail = (- (pcln_fileoff + len(pcln_bytes))) % 16
+    total_size = pcln_fileoff + len(pcln_bytes) + pad_tail + len(extra_tail)
+
+    macho_header = struct.pack("<8I", 0xFEEDFACF, 0x0100000C, 0, 2, 1, cmdsize, 0, 0)
+    seg_cmd = struct.pack(
+        "<2I16sQQQQIIII", 0x19, cmdsize, b"__TEXT".ljust(16, b"\x00"),
+        0x100000000, total_size, 0, total_size, 5, 5, 2, 0
+    )
+    text_sect = struct.pack(
+        "<16s16sQQIIIIIIII", b"__text".ljust(16, b"\x00"), b"__TEXT".ljust(16, b"\x00"),
+        text_addr, len(text_bytes), text_fileoff, 2, 0, 0, 0, 0, 0, 0
+    )
+    pcln_sect = struct.pack(
+        "<16s16sQQIIIIIIII", sect_name.ljust(16, b"\x00"), b"__TEXT".ljust(16, b"\x00"),
+        text_addr + len(text_bytes), len(pcln_bytes), pcln_fileoff, 2, 0, 0, 0, 0, 0, 0
+    )
+    blob = macho_header + seg_cmd + text_sect + pcln_sect + (b"\x00" * pad_len) + text_bytes + pcln_bytes + (b"\x00" * pad_tail) + extra_tail
+    expected_offset = text_fileoff + target_entryoff
+    return blob, expected_offset
+
+
 class CompatibilityTests(unittest.TestCase):
     def test_unknown_version_is_rejected_before_signature_or_copy(self):
         with tempfile.TemporaryDirectory() as directory:
             source = pathlib.Path(directory)
             (source / "Contents").mkdir()
             (source / "Contents/Info.plist").write_bytes(plistlib.dumps({
-                "CFBundleIdentifier": "com.google.antigravity",
+                "CFBundleIdentifier": "com.example.not-google",
                 "CFBundleShortVersionString": "999.0.0",
             }))
             with patch("upgrade_all.run") as run:
-                with self.assertRaisesRegex(RuntimeError, "尚未经过适配验证"):
+                with self.assertRaisesRegex(RuntimeError, "官方原版"):
                     source_info(source)
                 run.assert_not_called()
 
@@ -29,16 +157,133 @@ class CompatibilityTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             source = pathlib.Path(directory)
             resources = source / "Contents/Resources"
-            resources.mkdir(parents=True)
+            (resources / "bin").mkdir(parents=True)
             (source / "Contents/Info.plist").write_bytes(plistlib.dumps({
                 "CFBundleIdentifier": "com.google.antigravity",
                 "CFBundleShortVersionString": "2.23.0",
             }))
             (resources / "app.asar").write_bytes(b"changed official source")
+            (resources / "bin/language_server").write_bytes(b"not-a-macho")
             with patch("upgrade_all.run") as run:
                 run.return_value.stderr = "TeamIdentifier=EQHXZ8M8AV arm64"
-                with self.assertRaisesRegex(RuntimeError, "ASAR 哈希不匹配"):
+                with self.assertRaisesRegex(RuntimeError, "language_server"):
                     source_info(source)
+
+    def test_dynamic_find_keyring_bypass_offset_go_120_and_118(self):
+        from create_instance import find_keyring_bypass_offset
+        for magic in (0xFFFFFFF1, 0xFFFFFFF0):
+            with self.subTest(magic=hex(magic)):
+                blob, expected = _make_synthetic_macho_go(pcln_magic=magic)
+                offset, sym = find_keyring_bypass_offset(blob)
+                self.assertEqual(offset, expected)
+                self.assertEqual(sym, "google3/pkg/codeassistclient.shouldBypassKeyring")
+
+    def test_inspect_source_dynamic_future_version_and_upgrade(self):
+        import io
+        import shutil
+        import subprocess
+        from create_instance import inspect_source
+        import upgrade_all
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory)
+            source = root / "Antigravity.app"
+            (source / "Contents/Resources/bin").mkdir(parents=True)
+            (source / "Contents/Info.plist").write_bytes(plistlib.dumps({
+                "CFBundleIdentifier": "com.google.antigravity",
+                "CFBundleShortVersionString": "99.1.0",
+                "CFBundleURLTypes": [{"CFBundleURLSchemes": ["antigravity"]}],
+                "ElectronAsarIntegrity": {"Resources/app.asar": {"hash": "orig"}},
+            }))
+            (source / "Contents/Resources/app.asar").write_bytes(_make_synthetic_asar())
+            ls_bytes, expected_off = _make_synthetic_macho_go()
+            (source / "Contents/Resources/bin/language_server").write_bytes(ls_bytes)
+
+            def fake_run(*args, **kwargs):
+                res = unittest.mock.MagicMock()
+                res.stderr = "TeamIdentifier=EQHXZ8M8AV Format=app bundle with Mach-O thin (arm64)"
+                if args and args[0] == "ditto":
+                    shutil.copytree(args[1], args[2])
+                return res
+
+            result = inspect_source(source, verify_deep_signature=True, run_cmd=fake_run)
+            self.assertEqual(result["version"], "99.1.0")
+            self.assertEqual(result["mode"], "dynamic")
+            self.assertEqual(result["keyring_bypass_offset"], expected_off)
+
+            # End-to-end upgrade_all from unknown future version 99.1.0
+            support = root / "Support"
+            clone_app = root / "Antigravity Second.app"
+            clone_app.mkdir()
+            (clone_app / "old").write_text("old")
+            item = {
+                "app": clone_app, "name": "Antigravity Second",
+                "bundle": "local.antigravity.instance2", "version": "2.42.0",
+                "index": 2, "profile": root / ".gemini-1",
+                "key": b"ag0002-standalone-oauth-token", "user_data": root / "window",
+            }
+            with patch("upgrade_all.APP_SUPPORT", support), \
+                 patch("upgrade_all.run", side_effect=fake_run), \
+                 patch("upgrade_all.discover", return_value=[item]), \
+                 patch("upgrade_all.stop_apps"), \
+                 patch("upgrade_all.get_running_instances", return_value=[]), \
+                 patch("upgrade_all.sign_bundle"), \
+                 patch("sys.stdout", new_callable=io.StringIO):
+                upgrade_all.upgrade_all(source, skip_backup=True)
+            manifest = json.loads((support / "instance-2.json").read_text())
+            self.assertEqual(manifest["version"], "99.1.0")
+            self.assertEqual(manifest["source_asar_sha256"], result["asar_sha256"])
+
+    def test_inspect_source_rejects_bad_signature_symbol_prologue_and_asar(self):
+        from create_instance import inspect_source
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory)
+            source = root / "Antigravity.app"
+            (source / "Contents/Resources/bin").mkdir(parents=True)
+            (source / "Contents/Info.plist").write_bytes(plistlib.dumps({
+                "CFBundleIdentifier": "com.google.antigravity",
+                "CFBundleShortVersionString": "99.2.0",
+            }))
+            (source / "Contents/Resources/app.asar").write_bytes(_make_synthetic_asar())
+            good_ls, _ = _make_synthetic_macho_go()
+            (source / "Contents/Resources/bin/language_server").write_bytes(good_ls)
+
+            bad_sig = lambda *a, **kw: unittest.mock.MagicMock(stderr="TeamIdentifier=UNTRUSTED arm64")
+            with self.assertRaisesRegex(RuntimeError, "签名或架构"):
+                inspect_source(source, run_cmd=bad_sig)
+
+            good_sig = lambda *a, **kw: unittest.mock.MagicMock(stderr="TeamIdentifier=EQHXZ8M8AV arm64")
+            no_sym_ls, _ = _make_synthetic_macho_go(target_symbol=None)
+            (source / "Contents/Resources/bin/language_server").write_bytes(no_sym_ls)
+            with self.assertRaisesRegex(RuntimeError, "shouldBypassKeyring"):
+                inspect_source(source, run_cmd=good_sig)
+
+            bad_pro_ls, _ = _make_synthetic_macho_go(prologue=b"\x1f\x20\x03\xd5" * 4)
+            (source / "Contents/Resources/bin/language_server").write_bytes(bad_pro_ls)
+            with self.assertRaisesRegex(RuntimeError, "序言校验失败"):
+                inspect_source(source, run_cmd=good_sig)
+
+            (source / "Contents/Resources/bin/language_server").write_bytes(good_ls)
+            (source / "Contents/Resources/app.asar").write_bytes(_make_synthetic_asar(main_js="// missing lock"))
+            with self.assertRaisesRegex(RuntimeError, "单实例锁"):
+                inspect_source(source, run_cmd=good_sig)
+
+    def test_inspect_source_cli_outputs_json(self):
+        import subprocess
+        script = pathlib.Path(__file__).resolve().parents[1] / "Resources/create_instance.py"
+        with tempfile.TemporaryDirectory() as directory:
+            bad = pathlib.Path(directory) / "Fake.app"
+            (bad / "Contents").mkdir(parents=True)
+            (bad / "Contents/Info.plist").write_bytes(plistlib.dumps({
+                "CFBundleIdentifier": "com.example.fake",
+                "CFBundleShortVersionString": "1.0.0",
+            }))
+            proc = subprocess.run([sys.executable, str(script), "--inspect-source", str(bad)],
+                                  capture_output=True, text=True, check=True)
+            payload = json.loads(proc.stdout)
+            self.assertFalse(payload["compatible"])
+            self.assertEqual(payload["mode"], "incompatible")
+            self.assertEqual(payload["version"], "1.0.0")
 
     def test_compatibility_table_entries(self):
         self.assertIn("2.23.1", KNOWN)

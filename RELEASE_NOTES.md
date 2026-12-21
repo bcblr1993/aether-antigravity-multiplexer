@@ -1,3 +1,16 @@
+## v3.0.0 (Build 300) — 2026-12-21
+
+### ✨ 重大重构：AetherRoute v4.0 设计语言 × Color Study 光谱工作室 × 免更新动态适配引擎
+- **AetherRoute v4.0 设计语言全面重构**：
+  - 全面采用 **Quiet Luxury · Fanito 单色仪表** 架构：7pt 磨砂芯片选中态（`matchedGeometryEffect` 滑动过渡）与 18pt `.aetherPanel()` 顶层面板、三列一体单色遥测条（`0.5pt` 竖向分割线，消除嵌套框）、`AetherOpticalMedallion` 光学徽章、`AetherStatusBeacon` 状态信标与 `AetherCopyButton` 绿色确认胶囊（`✓ 已复制`）。
+  - 完整兼容 macOS 13–26（含 macOS 26 原生 Liquid Glass `.glassEffect`、`GlassEffectContainer` 以及「降低透明度 / 减弱动态效果」无障碍回退）。
+- **Color Study 色彩研究工作室与 GPU 零 CPU 流动光效**：
+  - 外观模式回归纯净三态（`跟随系统` / `浅色` / `深色`），独立引入 `00 纯净默认` 与 `01..10` 十套静奢四阶光谱主题（`羊绒暖砂`、`丝绒波尔多`、`北欧峡湾`、`烟熏鸢尾`、`琥珀暮色`、`香槟石板`、`威尼斯陶土`、`银灰玄墨`、`黑曜松针`、`京都抹茶`）。
+  - 设置面板升级为完整 **色彩研究工作室**，侧边栏底部新增快捷切换 Popover：配备 152pt 交互式衬线预览卡（支持横向拖拽 `0%–100%` 实时切换色阶）、`AetherLensSlider` 光学透镜滑块、黑曜深矿 / 核心本色 / 丝绸光晕三档色阶预设、窗口通透度调节、WindowServer GPU CoreAnimation 28° 斜射主光束与 7 条 S 形竖纹折射玻璃肋（隐藏/最小化时自动停帧），以及 `灵动` / `柔和` / `精简` 三档动效风格。
+- **免更新动态主实例适配引擎**：
+  - 官方 Antigravity 更新未来版本后无需等待管理器发版，即可直接基于主实例创建和升级分身：自动校验 Google Apple Silicon 签名（`TeamIdentifier=EQHXZ8M8AV`）、动态解析 64 位 Mach-O Go `pclntab`（`0xFFFFFFF1` / `0xFFFFFFF0`）唯一定位 `.shouldBypassKeyring` 入口并校验 ARM64 函数序言、动态验证 `app.asar` 锚点与双槽位凭据，并将探测结果缓存以实现秒级启动。
+  - 升级对话框支持实时展示适配模式（已验证 / 动态引擎自动适配）、可选「升级前创建安全备份」以及同版本「基于主实例重建」同步；持续内置验证支持 `Antigravity 2.42.0`（`keyring_bypass_offset: 31862464`）。
+
 ## v2.0.4 (Build 204) — 2026-12-20
 
 ### ✨ 新版本适配：完整支持 Antigravity 2.42.0
