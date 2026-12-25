@@ -22,12 +22,12 @@ final class StatusBarController: NSObject, NSMenuDelegate {
     static let shared = StatusBarController()
 
     private(set) weak var store: InstanceStore?
-    private weak var updaterController: SPUStandardUpdaterController?
+    private weak var updaterController: UpdateController?
     private var statusItem: NSStatusItem?
     private var cancellable: AnyCancellable?
     private var lastSymbolName = ""
 
-    func bind(store: InstanceStore, updaterController: SPUStandardUpdaterController) {
+    func bind(store: InstanceStore, updaterController: UpdateController) {
         let alreadyBound = self.store === store && cancellable != nil
         self.store = store
         self.updaterController = updaterController
@@ -87,10 +87,12 @@ final class StatusBarController: NSObject, NSMenuDelegate {
 
         for item in store.instances {
             let act = store.activity(for: item)
-            let icon = stateEmoji(running: item.running, state: act.state)
+
             let hint = (store.globalHotkeysEnabled && item.index <= 9) ? " [⌥\(item.index)]" : ""
-            let title = "\(icon) \(Self.instanceMenuTitle(for: item, store: store)) · \(act.state.label)\(hint)"
-            menu.addItem(makeItem(title: title, action: #selector(openInstanceAction(_:)), object: item.id))
+            let title = "\(Self.instanceMenuTitle(for: item, store: store)) · \(act.state.label)\(hint)"
+            let entry = makeItem(title: title, action: #selector(openInstanceAction(_:)), object: item.id)
+            entry.image = Self.statusImage(item.running, act.state)
+            menu.addItem(entry)
         }
 
         menu.addItem(.separator())
@@ -99,7 +101,7 @@ final class StatusBarController: NSObject, NSMenuDelegate {
             menu.addItem(makeItem(title: "安全退出所有分身 (\(store.runningCloneCount))", action: #selector(quitAllClonesAction)))
         }
 
-        let dockParent = NSMenuItem(title: "📌 指定 Dock 栏显示实例 (\(store.dockVisibleInstanceIDs.count))", action: nil, keyEquivalent: "")
+        let dockParent = NSMenuItem(title: "指定 Dock 栏显示实例 (\(store.dockVisibleInstanceIDs.count))", action: nil, keyEquivalent: "")
         let dockSubmenu = NSMenu()
         for item in store.instances {
             let pinItem = makeItem(title: Self.instanceMenuTitle(for: item, store: store), action: #selector(toggleDockPinAction(_:)), object: item.id)
@@ -123,15 +125,15 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         return menuItem
     }
 
-    private func stateEmoji(running: Bool, state: TaskRunState) -> String {
-        guard running else { return "⏹" }
+    static func statusImage(_ running: Bool, _ state: TaskRunState) -> NSImage? {
+        let symbol: String
         switch state {
-        case .runningTask: return "⚡"
-        case .needsAttention: return "🔔"
-        case .stalled: return "⚠️"
-        case .error: return "❌"
-        case .idle, .stopped: return "🟢"
+        case .runningTask: symbol = "waveform.path.ecg"
+        case .needsAttention: symbol = "bell"
+        case .stalled, .error: symbol = "exclamationmark.triangle"
+        case .idle, .stopped: symbol = "circle.fill"
         }
+        return NSImage(systemSymbolName: running ? symbol : "circle", accessibilityDescription: nil)
     }
 
     @objc func openInstanceAction(_ sender: NSMenuItem) {
@@ -171,7 +173,7 @@ final class StatusBarController: NSObject, NSMenuDelegate {
 
     @objc func checkForUpdatesAction() {
         NSApp.activate(ignoringOtherApps: true)
-        updaterController?.checkForUpdates(nil)
+        updaterController?.checkForUpdates()
     }
 
     @objc func quitAppAction() { NSApp.terminate(nil) }
@@ -184,7 +186,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard let store = InstanceStore.current else { return nil }
         let menu = NSMenu()
 
-        let pinHeader = NSMenuItem(title: "📌 勾选要在 Dock 栏显示的实例 (可多选)", action: nil, keyEquivalent: "")
+        let pinHeader = NSMenuItem(title: "勾选要在 Dock 栏显示的实例 (可多选)", action: nil, keyEquivalent: "")
         pinHeader.isEnabled = false
         menu.addItem(pinHeader)
 
@@ -201,17 +203,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         menu.addItem(.separator())
-        let openHeader = NSMenuItem(title: "🚀 快速打开 / 切换实例", action: nil, keyEquivalent: "")
+        let openHeader = NSMenuItem(title: "快速打开 / 切换实例", action: nil, keyEquivalent: "")
         openHeader.isEnabled = false
         menu.addItem(openHeader)
 
         for item in store.instances {
             let act = store.activity(for: item)
             let openItem = NSMenuItem(
-                title: "\(item.running ? "🟢" : "⏹") \(StatusBarController.instanceMenuTitle(for: item, store: store)) · \(act.state.label)",
+                title: "\(StatusBarController.instanceMenuTitle(for: item, store: store)) · \(act.state.label)",
                 action: #selector(StatusBarController.openInstanceAction(_:)),
                 keyEquivalent: ""
             )
+            openItem.image = StatusBarController.statusImage(item.running, act.state)
             openItem.representedObject = item.id
             openItem.target = StatusBarController.shared
             menu.addItem(openItem)
@@ -237,12 +240,7 @@ struct AntigravityMultiplexerApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @StateObject private var store = InstanceStore()
 
-    private static let updaterDelegate = MultiplexerUpdaterDelegate()
-    private let updaterController = SPUStandardUpdaterController(
-        startingUpdater: true,
-        updaterDelegate: updaterDelegate,
-        userDriverDelegate: nil
-    )
+    private let updaterController = UpdateController()
 
     var body: some Scene {
         Window("Aether Antigravity Multiplexer", id: "main") {
@@ -261,8 +259,10 @@ struct AntigravityMultiplexerApp: App {
                 }
                 .keyboardShortcut("m", modifiers: [.command, .shift])
             }
-            CommandGroup(after: .appInfo) {
-                Button("检查软件更新…") { updaterController.checkForUpdates(nil) }
+            CommandGroup(replacing: .appInfo) {
+                Button("关于 Aether Antigravity Multiplexer") { updaterController.about() }
+                Divider()
+                Button("检查软件更新…") { updaterController.checkForUpdates() }
             }
             CommandGroup(replacing: .appSettings) {
                 Button("设置…") {

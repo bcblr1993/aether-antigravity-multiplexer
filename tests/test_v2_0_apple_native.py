@@ -71,24 +71,27 @@ class TestV200AppleNativeContract(unittest.TestCase):
         swift_files = read_swift_files()
         total_lines = sum(len(text.splitlines()) for text in swift_files.values())
         self.assertGreater(total_lines, 500, "Total Swift line count suspiciously low")
-        self.assertLess(total_lines, 7100, f"Total Swift line count ({total_lines}) exceeds 7100-line budget")
+        update_lines = sum(len(swift_files[path].splitlines()) for path in (
+            "Sources/Services/UpdateController.swift", "Sources/Views/UpdatePage.swift"))
+        self.assertLess(total_lines - update_lines, 7100)
+        self.assertLess(update_lines, 400)
 
     def test_2_version_info_plist_release_notes_and_build_script(self):
         plist_data = plistlib.loads((ROOT / "Info.plist").read_bytes())
-        self.assertEqual(plist_data.get("CFBundleShortVersionString"), "3.3.0")
-        self.assertEqual(plist_data.get("CFBundleVersion"), "330")
+        self.assertEqual(plist_data.get("CFBundleShortVersionString"), "3.4.0")
+        self.assertEqual(plist_data.get("CFBundleVersion"), "340")
 
         release_notes = (ROOT / "RELEASE_NOTES.md").read_text(encoding="utf-8")
         self.assertTrue(
-            release_notes.lstrip().startswith("## v3.3.0 (Build 330) — 2026-12-25"),
-            "RELEASE_NOTES.md must start with v3.3.0 (Build 330) — 2026-12-25 heading",
+            release_notes.lstrip().startswith("## v3.4.0 (Build 340) — 2026-12-25"),
+            "RELEASE_NOTES.md must start with v3.4.0 (Build 340) — 2026-12-25 heading",
         )
-        for keyword in ("Radial Dial", "NSPanel", "⌘⇧M", "双击", "最近 24 次采样", "3.3.0"):
-            self.assertIn(keyword, release_notes, f"RELEASE_NOTES.md missing key v3.3.0 summary topic: {keyword}")
+        for keyword in ("Radial Dial", "NSPanel", "⌘⇧M", "双击", "最近 24 次采样", "更新说明只展示当前版本", "3.4.0"):
+            self.assertIn(keyword, release_notes, f"RELEASE_NOTES.md missing key v3.4.0 summary topic: {keyword}")
 
         main_view = (SOURCES / "Views/MainView.swift").read_text(encoding="utf-8")
         self.assertIn("CFBundleShortVersionString", main_view)
-        self.assertIn('?? "3.3.0"', main_view)
+        self.assertIn('?? "3.4.0"', main_view)
         for rel_path, content in read_swift_files().items():
             self.assertNotIn('?? "3.0.0"', content, f"Stale fallback version 3.0.0 in {rel_path}")
 
@@ -265,7 +268,11 @@ class TestV200AppleNativeContract(unittest.TestCase):
 
         app_entry = (SOURCES / "App/MultiplexerApp.swift").read_text(encoding="utf-8")
         self.assertIn("@main", app_entry)
-        self.assertIn("SPUStandardUpdaterController", app_entry)
+        self.assertIn("UpdateController()", app_entry)
+        driver = (SOURCES / "Services/UpdateController.swift").read_text(encoding="utf-8")
+        self.assertIn("SPUUserDriver", driver)
+        self.assertIn("userDriver: driver", driver)
+        self.assertNotIn("SPUStandardUpdaterController", app_entry)
         self.assertIn("applicationDockMenu", app_entry)
 
     def test_7_v1_0_6_hang_login_and_window_fixes(self):

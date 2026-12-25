@@ -618,12 +618,13 @@ struct AetherColorStudyPreviewCard: View {
                     }
                     HStack(alignment: .firstTextBaseline, spacing: 5) {
                         Text(style.englishLead)
-                            .font(.system(size: compact ? 18 : 26, weight: .regular, design: .serif))
+                            .font(.system(size: compact ? 14 : 26, weight: .regular, design: .serif))
                         Text(style.englishAccent)
-                            .font(.system(size: compact ? 18 : 26, weight: .regular, design: .serif)).italic()
+                            .font(.system(size: compact ? 14 : 26, weight: .regular, design: .serif)).italic()
                     }
                     .foregroundStyle(darkInk)
                     .lineLimit(1).minimumScaleFactor(0.72)
+                    .frame(maxWidth: compact ? 120 : 210, alignment: .leading)
 
                     HStack(spacing: 6) {
                         Text(style.title).font(.system(size: 11, weight: .medium)).foregroundStyle(mutedInk)

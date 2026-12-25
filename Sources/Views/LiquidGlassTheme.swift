@@ -135,7 +135,7 @@ struct TahoePalette {
     let actionConfirmFill, actionConfirmStroke, actionConfirmText: Color
     let panelFill, panelHoverFill, popoverFill: Color
     let panelRimTop, panelRimBottom: Color
-    let accentPrimary, accentSecondary, glowColor: Color
+    let accentPrimary, accentSecondary, glowColor, symbolTint: Color
     let usesSpectrumTheme: Bool
 
     var panelRimGradient: LinearGradient {
@@ -232,6 +232,7 @@ struct TahoePalette {
             accentPrimary: accent,
             accentSecondary: accentSec,
             glowColor: sample.prominentAccentRGB.color(opacity: isDark ? 0.34 : 0.22),
+            symbolTint: sample.prominentAccentRGB.mixed(with: AetherSRGB(hex: isDark ? 0xFFFFFF : 0x000000), by: isDark ? 0.42 : 0.16).color(),
             usesSpectrumTheme: usesSpectrum
         )
     }

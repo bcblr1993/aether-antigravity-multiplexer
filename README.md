@@ -1,8 +1,10 @@
-# Aether Antigravity Multiplexer 3.3.0
+# Aether Antigravity Multiplexer 3.4.0
 
 适用：Apple Silicon（M 系列）Mac，macOS 13 或更新版本（含 macOS 26 原生 Liquid Glass 与无障碍降级）。本工具是本机图形化多开管理器；安装包不包含 Google Antigravity 程序。
 
 ## 核心特性
+
+- **软件更新**：从应用菜单、状态栏或设置检查更新。更新窗口跟随当前主题，按版本展示说明和安装进度。
 
 - **AetherRoute v4.0 设计语言**：Quiet Luxury · Fanito 单色仪表架构，7pt 磨砂芯片选中态、`18pt` `.aetherPanel()` 顶层面板、CPU 和内存最近 24 次采样趋势、资料和缓存占比、`AetherOpticalMedallion` 光学徽章、`AetherStatusBeacon` 状态信标与 `AetherCopyButton` 绿色确认胶囊。
 - **Color Study 色彩研究工作室 & GPU 流动光效**：
@@ -45,6 +47,7 @@ Google 当前条款限制复制或修改其软件；此工具只打包自有管�
 ```sh
 # 单元测试门禁
 python3 -m unittest discover -s tests -v
+swift test
 
 # 本地构建（需要 Xcode CLI Tools 与 SwiftPM）
 ./build.sh

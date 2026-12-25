@@ -46,7 +46,7 @@ private struct MainWindowAccessor: NSViewRepresentable {
 struct MainView: View {
     @ObservedObject var store: InstanceStore
     @ObservedObject var appearance: AppearanceStore
-    let updaterController: SPUStandardUpdaterController
+    let updaterController: UpdateController
     @Environment(\.colorScheme) private var systemScheme
     @Environment(\.openWindow) private var openWindow
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -64,7 +64,7 @@ struct MainView: View {
     @State private var consoleExpanded = true
     @State private var autoCheckUpdates = true
 
-    private var appVersion: String { Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "3.3.0" }
+    private var appVersion: String { Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "3.4.0" }
     private var palette: TahoePalette {
         appearance.resolvePalette(systemScheme: systemScheme)
     }
@@ -179,7 +179,7 @@ struct MainView: View {
                 .preferredColorScheme(appearance.appTheme.colorScheme)
         }
         .sheet(isPresented: $showSettingsSheet) {
-            PreferencesSheet(store: store, appearance: appearance, palette: palette, autoCheckUpdates: Binding(get: { autoCheckUpdates }, set: { autoCheckUpdates = $0; updaterController.updater.automaticallyChecksForUpdates = $0 }), onCheckForUpdates: { updaterController.checkForUpdates(nil) })
+            PreferencesSheet(store: store, appearance: appearance, palette: palette, autoCheckUpdates: Binding(get: { autoCheckUpdates }, set: { autoCheckUpdates = $0; updaterController.updater.automaticallyChecksForUpdates = $0 }), onCheckForUpdates: { updaterController.checkForUpdates() })
                 .preferredColorScheme(appearance.appTheme.colorScheme)
         }
         .sheet(item: $upgradeRequest) { req in
@@ -371,7 +371,7 @@ struct MainView: View {
 
     private func emptyStateView(compact: Bool) -> some View {
         VStack(spacing: 8) {
-            Image(systemName: "square.grid.2x2").font(.system(size: compact ? 22 : 28)).foregroundStyle(palette.tertiaryText)
+            SheetSymbol(name: store.instances.isEmpty ? "square.grid.2x2" : "magnifyingglass", color: palette.symbolTint, size: compact ? 40 : 50)
             Text(store.instances.isEmpty ? "未检测到 Antigravity 实例" : "没有符合筛选条件的实例").font(.system(size: compact ? 13 : 14, weight: .semibold)).foregroundStyle(palette.primaryText)
             Text(store.instances.isEmpty ? "请确认官方原版已安装或新建分身。" : "尝试切换左侧分组或清空搜索内容。").font(.system(size: 12)).foregroundStyle(palette.secondaryText).multilineTextAlignment(.center)
         }.frame(maxWidth: .infinity, minHeight: compact ? 240 : 320).padding(20)
@@ -406,7 +406,7 @@ struct MainView: View {
                 Button(consoleExpanded ? "收起" : "展开") {
                     withAnimation(AetherVisual.anim(AetherVisual.disclosure, reduceMotion: reduceMotion, style: appearance.animationStyle)) { consoleExpanded.toggle() }
                 }.buttonStyle(AppleButtonStyle(palette: palette, tone: .subtle, compact: true))
-                if !store.busy { Button("✕") { store.clearConsoleOutput() }.buttonStyle(AppleButtonStyle(palette: palette, tone: .subtle, compact: true)) }
+                if !store.busy { Button { store.clearConsoleOutput() } label: { Label("清空记录", systemImage: "xmark").labelStyle(.iconOnly) }.buttonStyle(AppleButtonStyle(palette: palette, tone: .subtle, compact: true)) }
             }.padding(.horizontal, 14).frame(height: 38)
             if consoleExpanded {
                 AetherInstrumentHairline(color: palette.hairline)

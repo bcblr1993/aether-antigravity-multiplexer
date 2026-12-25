@@ -190,7 +190,8 @@ struct InstanceSidebarView: View {
     private var diagnosticPopoverContent: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text("主实例适配诊断").font(.system(size: 12.5, weight: .semibold)).foregroundStyle(palette.primaryText)
+                SheetSymbol(name: "stethoscope", color: palette.symbolTint, size: 28)
+                Text("主实例适配诊断").font(.system(size: 13, weight: .semibold)).foregroundStyle(palette.primaryText)
                 Spacer()
                 Button("重新检测") { store.recheckSourceCompatibility() }
                     .buttonStyle(AppleButtonStyle(palette: palette, tone: .secondary, compact: true))
@@ -217,7 +218,7 @@ struct InstanceSidebarView: View {
         }
         .padding(14)
         .frame(width: 340)
-        .background(palette.popoverFill)
+        .background(palette.popoverFill).tint(palette.accentPrimary)
         .preferredColorScheme(appearance.appTheme.colorScheme)
     }
 
@@ -275,7 +276,8 @@ struct InstanceSidebarView: View {
     private var colorStudyPopover: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("色彩研究 · Color Study").font(.system(size: 12.5, weight: .semibold)).foregroundStyle(palette.primaryText)
+                SheetSymbol(name: "paintpalette", color: palette.symbolTint, size: 28)
+                Text("色彩研究 · Color Study").font(.system(size: 13, weight: .semibold)).foregroundStyle(palette.primaryText)
                 Spacer()
                 if !appearance.isColorStudyDefault {
                     Button("重置") {
@@ -383,7 +385,7 @@ struct InstanceSidebarView: View {
         }
         .padding(14)
         .frame(width: 318)
-        .background(palette.popoverFill)
+        .background(palette.popoverFill).tint(palette.accentPrimary)
     }
 
     private func sectionHeader(_ title: String) -> some View {

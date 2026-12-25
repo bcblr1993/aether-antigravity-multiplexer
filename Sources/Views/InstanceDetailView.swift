@@ -382,7 +382,7 @@ struct InstanceDetailInspector: View {
                     }
                     Spacer()
                     Toggle("", isOn: Binding(get: { store.isShownInDock(item) }, set: { store.setShowInDock(item, show: $0, syncSystemDock: true) }))
-                        .labelsHidden().toggleStyle(.switch).tint(palette.sysGreen)
+                        .labelsHidden().toggleStyle(.switch).tint(palette.accentPrimary)
                 }
                 .padding(.horizontal, 16).padding(.vertical, 10)
                 if !item.isOriginal {
@@ -465,7 +465,7 @@ struct InstanceGalleryCard: View {
                 }
                 Spacer(minLength: 4)
                 if !item.isOriginal && store.canUpgrade && (item.version.compare(store.sourceVersion, options: .numeric) == .orderedAscending || item.needsPatchRefresh) {
-                    Button("↑", action: onUpgrade).buttonStyle(AppleButtonStyle(palette: palette, tone: .secondary, compact: true))
+                    Button(action: onUpgrade) { Label("升级实例", systemImage: "arrow.up.circle").labelStyle(.iconOnly) }.buttonStyle(AppleButtonStyle(palette: palette, tone: .secondary, compact: true))
                 }
             }
             Text(activity.currentAction).font(.system(size: 12)).foregroundStyle(palette.secondaryText).lineLimit(2).frame(maxWidth: .infinity, minHeight: 32, alignment: .topLeading)

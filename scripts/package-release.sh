@@ -91,7 +91,9 @@ PYARCHIVE
 STAGE="$(mktemp -d "${TMPDIR:-/tmp}/antigravity-appcast.XXXXXX")"
 trap 'rm -rf "$STAGE"' EXIT
 cp "$ARCHIVE" "$STAGE/"
-cp RELEASE_NOTES.md "$STAGE/${NAME}.md"
+# Embed only the current release. Keep older entries in the repository.
+awk '/^## v[0-9]/ && ++n > 1 {exit} {print}' RELEASE_NOTES.md > "$STAGE/${NAME}.md"
+head -1 "$STAGE/${NAME}.md" | grep -Fq "## v${VERSION} " || { echo "Release notes version mismatch" >&2; exit 1; }
 "$GENERATOR" --account "$ACCOUNT" --embed-release-notes \
   --download-url-prefix "https://github.com/bcblr1993/aether-antigravity-multiplexer/releases/download/v${VERSION}/" \
   "$STAGE"

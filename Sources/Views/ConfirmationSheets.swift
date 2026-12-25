@@ -1,6 +1,18 @@
 import SwiftUI
 
-private struct SheetScaffold<HeaderBadge: View, BodyContent: View, FooterContent: View>: View {
+struct SheetSymbol: View {
+    let name: String
+    let color: Color
+    var size: CGFloat = 44
+    var body: some View {
+        Image(systemName: name).font(.system(size: size * 0.44, weight: .semibold)).foregroundStyle(color)
+            .frame(width: size, height: size)
+            .background(color.opacity(0.12), in: RoundedRectangle(cornerRadius: size * 0.30, style: .continuous))
+            .accessibilityHidden(true)
+    }
+}
+
+struct SheetScaffold<HeaderBadge: View, BodyContent: View, FooterContent: View>: View {
     let palette: TahoePalette
     let title, subtitle: String
     let width: CGFloat
@@ -13,19 +25,20 @@ private struct SheetScaffold<HeaderBadge: View, BodyContent: View, FooterContent
             HStack(spacing: 14) {
                 badge()
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(title).font(.system(size: 16, weight: .semibold)).foregroundStyle(palette.primaryText)
+                    Text(title).lineLimit(2).font(.system(size: 17, weight: .semibold)).foregroundStyle(palette.primaryText)
                     Text(subtitle).font(.system(size: 12)).foregroundStyle(palette.secondaryText)
                 }
                 Spacer()
             }
             .padding(18)
+            .background(LinearGradient(colors: [palette.accentPrimary.opacity(0.09), .clear], startPoint: .topLeading, endPoint: .trailing))
             AetherInstrumentHairline(color: palette.hairline)
             bodyContent().padding(18)
             AetherInstrumentHairline(color: palette.hairline)
-            HStack(spacing: 10) { Spacer(); footerContent() }
+            HStack(spacing: 10) { footerContent() }.frame(maxWidth: .infinity, alignment: .trailing)
                 .padding(.horizontal, 18).padding(.vertical, 12).background(palette.listBackground)
         }
-        .frame(width: width).background(palette.windowBackground)
+        .frame(width: width).background(palette.windowBackground).tint(palette.accentPrimary)
     }
 }
 
@@ -49,9 +62,7 @@ struct CreateInstanceSheet: View {
 
     var body: some View {
         SheetScaffold(palette: palette, title: "创建 Antigravity \(ordinal)", subtitle: "从本机官方 Antigravity.app 克隆并隔离账号、凭据与回调协议。", width: 476) {
-            RoundedRectangle(cornerRadius: AetherVisual.cardRadius, style: .continuous).fill(palette.instrumentChipSelected).frame(width: 44, height: 44)
-                .overlay(RoundedRectangle(cornerRadius: AetherVisual.cardRadius, style: .continuous).strokeBorder(palette.instrumentChipSelectedStroke, lineWidth: 0.5))
-                .overlay(Text(String(format: "%02d", nextIndex)).font(.system(size: 16, weight: .bold, design: .monospaced)).monospacedDigit().foregroundStyle(palette.primaryText))
+            SheetSymbol(name: "plus.square.on.square", color: palette.symbolTint)
         } bodyContent: {
             VStack(alignment: .leading, spacing: 13) {
                 VStack(alignment: .leading, spacing: 5) {
@@ -136,9 +147,7 @@ struct FastUpgradeSheet: View {
 
     var body: some View {
         SheetScaffold(palette: palette, title: sheetTitle, subtitle: "直接以本机官方 v\(store.sourceVersion) 无损原子替换，保留独立账号与数据目录。", width: 556) {
-            RoundedRectangle(cornerRadius: AetherVisual.cardRadius, style: .continuous).fill(palette.instrumentChipSelected).frame(width: 44, height: 44)
-                .overlay(RoundedRectangle(cornerRadius: AetherVisual.cardRadius, style: .continuous).strokeBorder(palette.instrumentChipSelectedStroke, lineWidth: 0.5))
-                .overlay(Image(systemName: force ? "arrow.triangle.2.circlepath" : "arrow.up.circle").font(.system(size: 19, weight: .semibold)).foregroundStyle(palette.primaryText))
+            SheetSymbol(name: force ? "arrow.triangle.2.circlepath" : "arrow.up.circle", color: palette.symbolTint)
         } bodyContent: {
             if startedUpgrade || store.busy { progressSection } else { reviewSection }
         } footerContent: {
@@ -185,7 +194,7 @@ struct FastUpgradeSheet: View {
                                  : "主实例哈希与偏移量均匹配已验证配置表，可安全快速替换。\(store.sourceCompatibilityDetail)")
                                 .font(.system(size: 11.5)).foregroundStyle(palette.secondaryText)
                         }
-                    }.padding(14)
+                    }.frame(maxWidth: .infinity, alignment: .leading).padding(14)
                 }
                 GroupedInsetCard(palette: palette) {
                     HStack(spacing: 12) {
@@ -195,7 +204,7 @@ struct FastUpgradeSheet: View {
                                 .font(.system(size: 11.5)).foregroundStyle(palette.secondaryText)
                         }
                         Spacer()
-                        Toggle("", isOn: $createBackup).labelsHidden().toggleStyle(.switch).tint(palette.sysGreen)
+                        Toggle("", isOn: $createBackup).labelsHidden().toggleStyle(.switch).tint(palette.accentPrimary)
                     }.padding(14)
                 }
                 if !force {
@@ -263,8 +272,7 @@ struct DangerConfirmationSheet: View {
 
     var body: some View {
         SheetScaffold(palette: palette, title: isDestroy ? "销毁 \(item.name)" : "清空 \(item.name) 的工作空间", subtitle: isDestroy ? "永久删除此副本的应用、数据目录与独立凭据文件。" : "保留应用与独立登录文件，仅清空工作空间目录内容。", width: 490) {
-            RoundedRectangle(cornerRadius: AetherVisual.cardRadius, style: .continuous).fill((isDestroy ? palette.sysRed : palette.sysOrange).opacity(0.14)).frame(width: 44, height: 44)
-                .overlay(Image(systemName: isDestroy ? "trash.fill" : "eraser.line.dashed.fill").font(.system(size: 18)).foregroundStyle(isDestroy ? palette.sysRed : palette.sysOrange))
+            SheetSymbol(name: isDestroy ? "trash" : "eraser", color: isDestroy ? palette.sysRed : palette.sysOrange)
         } bodyContent: {
             VStack(alignment: .leading, spacing: 12) {
                 GroupedInsetCard(palette: palette) {
@@ -316,10 +324,11 @@ struct PreferencesSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
-                Text("外观与系统设置").font(.system(size: 15, weight: .semibold)).foregroundStyle(palette.primaryText)
+                SheetSymbol(name: "gearshape", color: palette.symbolTint, size: 34)
+                Text("外观与系统设置").font(.system(size: 17, weight: .semibold)).foregroundStyle(palette.primaryText)
                 Spacer()
                 Button("完成") { dismiss() }.buttonStyle(AppleButtonStyle(palette: palette, tone: .secondary, compact: true)).keyboardShortcut(.cancelAction)
-            }.padding(.horizontal, 20).frame(height: 46)
+            }.padding(.horizontal, 20).frame(height: 62).background(palette.accentPrimary.opacity(0.055))
             AetherInstrumentHairline(color: palette.hairline)
 
             ScrollView {
@@ -539,13 +548,13 @@ struct PreferencesSheet: View {
                                 }
                                 Spacer()
                                 Button("检查更新…") { dismiss(); onCheckForUpdates() }.buttonStyle(AppleButtonStyle(palette: palette, tone: .secondary, compact: true))
-                                Toggle("", isOn: $autoCheckUpdates).labelsHidden().toggleStyle(.switch).tint(palette.sysGreen)
+                                Toggle("", isOn: $autoCheckUpdates).labelsHidden().toggleStyle(.switch).tint(palette.accentPrimary)
                             }.padding(.horizontal, 16).padding(.vertical, 10)
                         }
                     }
                 }.padding(18)
             }.frame(maxHeight: 580)
-        }.frame(width: 560).background(palette.windowBackground)
+        }.frame(width: 560).background(palette.windowBackground).tint(palette.accentPrimary)
     }
 
     private var classicDefaultRow: some View {
@@ -620,7 +629,7 @@ struct PreferencesSheet: View {
                 Text(subtitle).font(.system(size: 11.5)).foregroundStyle(palette.secondaryText)
             }
             Spacer()
-            Toggle("", isOn: isOn).labelsHidden().toggleStyle(.switch).tint(palette.sysGreen)
+            Toggle("", isOn: isOn).labelsHidden().toggleStyle(.switch).tint(palette.accentPrimary)
         }
     }
 }
