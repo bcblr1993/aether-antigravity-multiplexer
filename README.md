@@ -1,10 +1,10 @@
-# Aether Antigravity Multiplexer 3.2.0
+# Aether Antigravity Multiplexer 3.3.0
 
 适用：Apple Silicon（M 系列）Mac，macOS 13 或更新版本（含 macOS 26 原生 Liquid Glass 与无障碍降级）。本工具是本机图形化多开管理器；安装包不包含 Google Antigravity 程序。
 
 ## 核心特性
 
-- **AetherRoute v4.0 设计语言**：Quiet Luxury · Fanito 单色仪表架构，7pt 磨砂芯片选中态、`18pt` `.aetherPanel()` 顶层面板、三列一体单色遥测条、`AetherOpticalMedallion` 光学徽章、`AetherStatusBeacon` 状态信标与 `AetherCopyButton` 绿色确认胶囊。
+- **AetherRoute v4.0 设计语言**：Quiet Luxury · Fanito 单色仪表架构，7pt 磨砂芯片选中态、`18pt` `.aetherPanel()` 顶层面板、CPU 和内存最近 24 次采样趋势、资料和缓存占比、`AetherOpticalMedallion` 光学徽章、`AetherStatusBeacon` 状态信标与 `AetherCopyButton` 绿色确认胶囊。
 - **Color Study 色彩研究工作室 & GPU 流动光效**：
   - 独立外观模式（`跟随系统` / `浅色` / `深色`，全局同步 `NSApplication.shared.appearance`）与 `00 纯净默认` + `01..10` 十套静奢四阶光谱主题（`羊绒暖砂`、`丝绒波尔多`、`北欧峡湾`、`烟熏鸢尾`、`琥珀暮色`、`香槟石板`、`威尼斯陶土`、`银灰玄墨`、`黑曜松针`、`京都抹茶`）。
   - 支持 152pt 交互预览卡直接横向拖拽 `0%–100%` 色阶、`AetherLensSlider` 光学透镜滑块、窗口通透度调节（真 `NSWindow` 透明穿透）、WindowServer GPU CoreAnimation 28° 斜射光束与 7 条竖纹折射玻璃肋，以及 `灵动` / `柔和` / `精简` 三档动效风格。

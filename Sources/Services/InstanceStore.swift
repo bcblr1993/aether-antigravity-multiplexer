@@ -26,6 +26,7 @@ final class InstanceStore: ObservableObject {
     @Published var instances: [ManagedInstance] = []
     @Published var activities: [String: InstanceActivity] = [:]
     @Published var accounts: [String: InstanceAccountInfo] = [:]
+    @Published private(set) var metricHistory: [String: [InstanceResourceMetric]] = [:]
     @Published var resourceMetrics: [String: InstanceResourceMetric] = [:]
     @Published var diskUsages: [String: InstanceDiskUsage] = [:]
 
@@ -703,6 +704,13 @@ final class InstanceStore: ObservableObject {
                 for (id, ws) in cdpMeta.workspaces where !ws.isEmpty { merged[id]?.workspace = ws }
                 self.processActivityChanges(newActivities: merged)
                 if self.activities != merged { withAnimation(.easeInOut(duration: 0.2)) { self.activities = merged } }
+                if shouldScanMetrics {
+                    var history: [String: [InstanceResourceMetric]] = [:]
+                    for (id, sample) in metrics {
+                        history[id] = Array((self.metricHistory[id] ?? []).suffix(23)) + [sample]
+                    }
+                    if history != self.metricHistory { self.metricHistory = history }
+                }
                 if self.resourceMetrics != metrics { self.resourceMetrics = metrics }
                 if self.accounts != detectedAccounts { self.accounts = detectedAccounts }
                 if self.activeConversationURLs != cdpMeta.urls { self.activeConversationURLs = cdpMeta.urls }

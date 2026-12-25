@@ -52,8 +52,14 @@ struct InstanceListRow: View {
                             .background(palette.sysOrange.opacity(0.14), in: RoundedRectangle(cornerRadius: AetherVisual.badgeRadius, style: .continuous))
                     }
                 }
-                Text("\(activity.workspace.isEmpty ? item.profile : activity.workspace) · \(item.running ? (item.isHidden ? "\(activity.state.label) · 已收起" : activity.state.label) : "未启动")")
-                    .font(.system(size: 11)).foregroundStyle(palette.tertiaryText).lineLimit(1)
+                HStack(spacing: 6) {
+                    Text(item.running ? (item.isHidden ? "\(activity.state.label) · 已收起" : activity.state.label) : "未启动")
+                        .fontWeight(.medium).foregroundStyle(item.running ? palette.statusColor(running: true, state: activity.state) : palette.secondaryText)
+                        .fixedSize()
+                    Circle().fill(palette.tertiaryText).frame(width: 2, height: 2)
+                    Text(activity.workspace.isEmpty ? item.profile : activity.workspace)
+                        .foregroundStyle(palette.secondaryText).truncationMode(.middle)
+                }.font(.system(size: 11)).lineLimit(1)
             }
         }
         .padding(.horizontal, 10).padding(.vertical, 8)
@@ -65,6 +71,9 @@ struct InstanceListRow: View {
             RoundedRectangle(cornerRadius: AetherVisual.cardRadius, style: .continuous)
                 .strokeBorder(isSelected ? palette.instrumentChipSelectedStroke : (isHovered ? palette.interactiveRowHoverStroke : Color.clear), lineWidth: 0.5)
         )
+        .overlay(alignment: .leading) {
+            if isSelected { Capsule().fill(palette.accentPrimary).frame(width: 3, height: 26) }
+        }
         .contentShape(Rectangle())
         .onTapGesture(count: 2) {
             onSelect()
@@ -129,8 +138,7 @@ struct InstanceDetailInspector: View {
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: AetherVisual.s4) {
-                    Color.clear.frame(height: 0).id("inspectorTop")
-                    heroHeader
+                    heroHeader.id("inspectorTop")
                     instrumentTelemetryBar
                     runtimeGroup
                     accountGroup
@@ -150,40 +158,44 @@ struct InstanceDetailInspector: View {
         GroupedInsetCard(palette: palette, cornerRadius: AetherVisual.panelRadius) {
             ZStack {
                 heroWash
-                HStack(alignment: .center, spacing: 16) {
-                    AetherOpticalMedallion(
-                        label: item.isOriginal ? "01" : String(format: "%02d", item.index),
-                        tint: statusColor,
-                        palette: palette,
-                        size: 54,
-                        isActiveTask: isActiveTask,
-                        animationStyle: appearance.animationStyle
-                    )
-                    VStack(alignment: .leading, spacing: 4) {
-                        if isEditingAlias {
-                            HStack(spacing: 6) {
-                                TextField("输入实例别名", text: $aliasDraft).textFieldStyle(.roundedBorder).font(.system(size: 14, weight: .semibold)).frame(maxWidth: 210)
-                                    .focused($aliasFocused).onSubmit { store.setAlias(aliasDraft, for: item); isEditingAlias = false }.onExitCommand { isEditingAlias = false }
-                                Button("保存") { store.setAlias(aliasDraft, for: item); isEditingAlias = false }.buttonStyle(AppleButtonStyle(palette: palette, tone: .primary, compact: true))
-                                Button("取消") { isEditingAlias = false }.buttonStyle(AppleButtonStyle(palette: palette, tone: .secondary, compact: true))
+                VStack(spacing: 12) {
+                    HStack(alignment: .center, spacing: 16) {
+                        AetherOpticalMedallion(
+                            label: item.isOriginal ? "01" : String(format: "%02d", item.index),
+                            tint: statusColor,
+                            palette: palette,
+                            size: 48,
+                            isActiveTask: isActiveTask,
+                            animationStyle: appearance.animationStyle
+                        )
+                        VStack(alignment: .leading, spacing: 4) {
+                            if isEditingAlias {
+                                HStack(spacing: 6) {
+                                    TextField("输入实例别名", text: $aliasDraft).textFieldStyle(.roundedBorder).font(.system(size: 14, weight: .semibold)).frame(maxWidth: 210)
+                                        .focused($aliasFocused).onSubmit { store.setAlias(aliasDraft, for: item); isEditingAlias = false }.onExitCommand { isEditingAlias = false }
+                                    Button("保存") { store.setAlias(aliasDraft, for: item); isEditingAlias = false }.buttonStyle(AppleButtonStyle(palette: palette, tone: .primary, compact: true))
+                                    Button("取消") { isEditingAlias = false }.buttonStyle(AppleButtonStyle(palette: palette, tone: .secondary, compact: true))
+                                }
+                            } else {
+                                HStack(spacing: 8) {
+                                    Text(store.displayTitle(for: item)).font(.system(size: 20, weight: .semibold)).foregroundStyle(palette.primaryText).lineLimit(1).help(store.displayTitle(for: item))
+                                    Text(item.running ? (item.isHidden ? "\(activity.state.label) · 已收起" : activity.state.label) : "未启动")
+                                        .font(.system(size: 10.5, weight: .medium))
+                                        .foregroundStyle(statusColor)
+                                        .padding(.horizontal, 7).frame(height: 19)
+                                        .background(statusColor.opacity(0.12), in: RoundedRectangle(cornerRadius: AetherVisual.badgeRadius, style: .continuous))
+                                    Spacer(minLength: 0)
+                                    Button("重命名") { aliasDraft = store.alias(for: item); isEditingAlias = true; DispatchQueue.main.async { aliasFocused = true } }
+                                        .buttonStyle(AppleButtonStyle(palette: palette, tone: .secondary, compact: true))
+                                }
                             }
-                        } else {
-                            HStack(spacing: 8) {
-                                Text(store.displayTitle(for: item)).font(.system(size: 20, weight: .semibold)).foregroundStyle(palette.primaryText).lineLimit(1)
-                                Text(item.running ? (item.isHidden ? "\(activity.state.label) · 已收起" : activity.state.label) : "未启动")
-                                    .font(.system(size: 10.5, weight: .medium))
-                                    .foregroundStyle(statusColor)
-                                    .padding(.horizontal, 7).frame(height: 19)
-                                    .background(statusColor.opacity(0.12), in: RoundedRectangle(cornerRadius: AetherVisual.badgeRadius, style: .continuous))
-                                Button("重命名") { aliasDraft = store.alias(for: item); isEditingAlias = true; DispatchQueue.main.async { aliasFocused = true } }
-                                    .buttonStyle(AppleButtonStyle(palette: palette, tone: .secondary, compact: true))
-                            }
+                            Text("\(item.name) · v\(item.version) · \(item.isOriginal ? "官方主实例" : "独立分身 \(item.badgeLabel)")")
+                                .font(.system(size: 12)).monospacedDigit().foregroundStyle(palette.secondaryText)
                         }
-                        Text("\(item.name) · v\(item.version) · \(item.isOriginal ? "官方主实例" : "独立分身 \(item.badgeLabel)")")
-                            .font(.system(size: 12)).monospacedDigit().foregroundStyle(palette.secondaryText)
                     }
-                    Spacer(minLength: 8)
+                    AetherInstrumentHairline(color: palette.hairline, horizontalInset: 0)
                     HStack(spacing: 8) {
+                        Spacer(minLength: 0)
                         if canUpgradeInstance {
                             Button(item.needsPatchRefresh && item.version == store.sourceVersion ? "修复窗口补丁" : "升级至 v\(store.sourceVersion)", action: onUpgrade)
                                 .buttonStyle(AppleButtonStyle(palette: palette, tone: .secondary)).disabled(store.busy)
@@ -198,66 +210,91 @@ struct InstanceDetailInspector: View {
                     }
                     .liquidGlassGroup(spacing: 8)
                 }
-                .padding(18)
+                .padding(16)
             }
         }
     }
 
-    /// Unified single-panel monochrome instrument telemetry strip (zero nested boxes).
     private var instrumentTelemetryBar: some View {
-        GroupedInsetCard(palette: palette, cornerRadius: AetherVisual.panelRadius) {
+        let samples = store.metricHistory[item.id] ?? []
+        let hasSample = !samples.isEmpty
+        let total = diskUsage.totalDataBytes
+        let share = Int((Double(diskUsage.profileBytes) * 100 / Double(max(1, total))).rounded())
+        return GroupedInsetCard(palette: palette, cornerRadius: AetherVisual.panelRadius) {
             HStack(spacing: 0) {
-                telemetryColumn(
-                    title: item.running ? "CPU 占用" : "实例版本",
-                    value: item.running ? metric.cpuLabel : "v\(item.version)",
-                    detail: item.running ? "\(metric.processCount) 个活跃进程" : (item.isOriginal ? "官方主实例" : "独立副本"),
-                    barRatio: item.running ? min(1.0, max(0.02, metric.cpuPercent / 100.0)) : nil
-                )
-                Rectangle().fill(palette.hairline).frame(width: 0.5).padding(.vertical, 12)
-                telemetryColumn(
-                    title: item.running ? "内存占用" : "上次活跃",
-                    value: item.running ? metric.memoryLabel : (activity.lastUpdatedLabel.isEmpty ? "未运行" : activity.lastUpdatedLabel),
-                    detail: item.running ? "RSS 常驻物理内存" : "历史记录时间戳",
-                    barRatio: item.running ? min(1.0, max(0.03, Double(metric.rssBytes) / (2.0 * 1024 * 1024 * 1024))) : nil
-                )
-                Rectangle().fill(palette.hairline).frame(width: 0.5).padding(.vertical, 12)
-                telemetryColumn(
-                    title: "数据总占用",
-                    value: diskUsage.formattedTotalData,
-                    detail: "资料 \(diskUsage.formattedProfile) · 缓存 \(diskUsage.formattedUserData)",
-                    barRatio: nil
-                )
-            }
+                telemetryColumn(item.running ? "cpu" : "shippingbox", item.running ? "CPU 占用" : "实例版本",
+                    item.running ? (hasSample ? metric.cpuLabel : "—") : "v\(item.version)",
+                    item.running ? (hasSample ? "\(metric.processCount) 个进程" : "等待采样") : (item.isOriginal ? "官方主实例" : "独立副本"),
+                    samples: samples.map(\.cpuPercent))
+                Rectangle().fill(palette.hairline).frame(width: 0.5).padding(.vertical, 14)
+                telemetryColumn(item.running ? "memorychip" : "clock", item.running ? "内存占用" : "上次活跃",
+                    item.running ? (hasSample ? metric.memoryLabel : "—") : (activity.lastUpdatedLabel.isEmpty ? "未运行" : activity.lastUpdatedLabel),
+                    item.running ? "常驻内存 RSS" : "最近任务记录", samples: samples.map { Double($0.rssBytes) })
+                Rectangle().fill(palette.hairline).frame(width: 0.5).padding(.vertical, 14)
+                telemetryColumn("internaldrive", "数据占用", diskUsage.formattedTotalData,
+                    total > 0 ? "资料 \(share)% · 缓存 \(100 - share)%" : "暂无数据")
+                    .help("资料 \(diskUsage.formattedProfile) · 缓存 \(diskUsage.formattedUserData)")
+                    .accessibilityHint("资料 \(diskUsage.formattedProfile) · 缓存 \(diskUsage.formattedUserData)")
+            }.fixedSize(horizontal: false, vertical: true)
         }
     }
 
-    private func telemetryColumn(title: String, value: String, detail: String, barRatio: Double?) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(title).font(.system(size: 11, weight: .medium)).foregroundStyle(palette.secondaryText)
-            Text(value).font(.system(size: 20, weight: .semibold, design: .monospaced)).monospacedDigit()
-                .foregroundStyle(palette.instrumentInkPrimary).lineLimit(1)
-            if let barRatio {
-                GeometryReader { geo in
-                    ZStack(alignment: .leading) {
-                        Capsule().fill(palette.instrumentInkDim)
-                        Capsule().fill(palette.instrumentInkPrimary)
-                            .frame(width: max(4, geo.size.width * CGFloat(barRatio)))
-                            .animation(AetherVisual.anim(AetherVisual.gentleSpring, reduceMotion: reduceMotion, style: appearance.animationStyle), value: barRatio)
-                    }
-                }
-                .frame(height: 3)
-                .padding(.top, 2)
+    private func telemetryColumn(_ icon: String, _ title: String, _ value: String, _ detail: String, samples: [Double]? = nil) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Label(title, systemImage: icon).font(.system(size: 11.5, weight: .medium)).foregroundStyle(palette.secondaryText)
+            Text(value).font(.system(size: 21, weight: .semibold, design: .rounded)).monospacedDigit()
+                .foregroundStyle(palette.instrumentInkPrimary).lineLimit(1).minimumScaleFactor(0.65)
+            if let samples {
+                if item.running { trend(samples) }
             } else {
-                Text(detail).font(.system(size: 10.5)).foregroundStyle(palette.tertiaryText).lineLimit(1)
+                GeometryReader { geo in
+                    let ratio = CGFloat(diskUsage.profileBytes) / CGFloat(max(1, diskUsage.totalDataBytes))
+                    Capsule().fill(palette.instrumentInkDim)
+                        .overlay(alignment: .leading) {
+                            Rectangle().fill(palette.accentPrimary).frame(width: geo.size.width * ratio)
+                        }.clipShape(Capsule()).frame(height: 6).frame(maxHeight: .infinity)
+                }.frame(height: item.running ? 22 : 6)
             }
+            Text(detail).font(.system(size: 11)).foregroundStyle(palette.secondaryText)
+                .lineLimit(1).minimumScaleFactor(0.85)
         }
-        .padding(.horizontal, 16).padding(.vertical, 14)
         .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 14).padding(.vertical, 14)
+        .accessibilityElement(children: .combine)
+    }
+
+    private func trend(_ samples: [Double]) -> some View {
+        Canvas { context, size in
+            let peak = max(1, samples.max() ?? 0)
+            let bottom = size.height - 3
+            let end = size.width - 3
+            var line = Path()
+            line.move(to: CGPoint(x: 0, y: bottom))
+            line.addLine(to: CGPoint(x: size.width, y: bottom))
+            context.stroke(line, with: .color(palette.hairline), lineWidth: 0.5)
+            guard !samples.isEmpty else { return }
+            line = Path()
+            let step = (end - 3) / CGFloat(max(1, samples.count - 1))
+            for (i, sample) in samples.enumerated() {
+                let point = CGPoint(x: end - CGFloat(samples.count - 1 - i) * step, y: bottom - (bottom - 3) * sample / peak)
+                if i == 0 { line.move(to: point) } else { line.addLine(to: point) }
+            }
+            guard let last = line.currentPoint else { return }
+            let ink = palette.accentPrimary
+            context.stroke(line, with: .color(ink), style: StrokeStyle(lineWidth: 1.6, lineJoin: .round))
+            context.fill(Path(ellipseIn: CGRect(x: last.x - 2.5, y: last.y - 2.5, width: 5, height: 5)), with: .color(ink))
+            line.addLine(to: CGPoint(x: end, y: size.height))
+            line.addLine(to: CGPoint(x: 3, y: size.height))
+            line.closeSubpath()
+            if samples.count > 1 {
+                context.fill(line, with: .linearGradient(Gradient(colors: [ink.opacity(0.24), .clear]), startPoint: .zero, endPoint: CGPoint(x: 0, y: size.height)))
+            }
+        }.frame(height: 22).help("最近 \(samples.count) 次采样 · 纵轴按峰值缩放")
     }
 
     private var runtimeGroup: some View {
         VStack(alignment: .leading, spacing: 6) {
-            sectionTitle("运行与任务动态")
+            sectionTitle("运行与任务动态", icon: "waveform.path.ecg")
             GroupedInsetCard(palette: palette) {
                 formRow("当前状态") {
                     HStack(spacing: 6) {
@@ -295,7 +332,7 @@ struct InstanceDetailInspector: View {
 
     private var accountGroup: some View {
         VStack(alignment: .leading, spacing: 6) {
-            sectionTitle("账号与隔离配置")
+            sectionTitle("账号与隔离配置", icon: "person.crop.circle")
             GroupedInsetCard(palette: palette) {
                 formRow("Google 账号") {
                     if account.isLoggedIn {
@@ -336,7 +373,7 @@ struct InstanceDetailInspector: View {
 
     private var maintenanceGroup: some View {
         VStack(alignment: .leading, spacing: 6) {
-            sectionTitle("偏好设置与维护")
+            sectionTitle("偏好设置与维护", icon: "slider.horizontal.3")
             GroupedInsetCard(palette: palette) {
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
@@ -387,8 +424,8 @@ struct InstanceDetailInspector: View {
         }
     }
 
-    private func sectionTitle(_ title: String) -> some View {
-        Text(title).font(.system(size: 11.5, weight: .semibold)).foregroundStyle(palette.secondaryText).padding(.leading, 4)
+    private func sectionTitle(_ title: String, icon: String) -> some View {
+        Label(title, systemImage: icon).font(.system(size: 12.5, weight: .semibold)).foregroundStyle(palette.secondaryText).padding(.leading, 4)
     }
     private func formRow<T: View>(_ label: String, @ViewBuilder trailing: () -> T) -> some View {
         HStack(spacing: 12) { Text(label).font(.system(size: 12.5)).foregroundStyle(palette.secondaryText); Spacer(minLength: 8); trailing() }

@@ -75,20 +75,20 @@ class TestV200AppleNativeContract(unittest.TestCase):
 
     def test_2_version_info_plist_release_notes_and_build_script(self):
         plist_data = plistlib.loads((ROOT / "Info.plist").read_bytes())
-        self.assertEqual(plist_data.get("CFBundleShortVersionString"), "3.2.0")
-        self.assertEqual(plist_data.get("CFBundleVersion"), "320")
+        self.assertEqual(plist_data.get("CFBundleShortVersionString"), "3.3.0")
+        self.assertEqual(plist_data.get("CFBundleVersion"), "330")
 
         release_notes = (ROOT / "RELEASE_NOTES.md").read_text(encoding="utf-8")
         self.assertTrue(
-            release_notes.lstrip().startswith("## v3.2.0 (Build 320) — 2026-12-21"),
-            "RELEASE_NOTES.md must start with v3.2.0 (Build 320) — 2026-12-21 heading",
+            release_notes.lstrip().startswith("## v3.3.0 (Build 330) — 2026-12-25"),
+            "RELEASE_NOTES.md must start with v3.3.0 (Build 330) — 2026-12-25 heading",
         )
-        for keyword in ("Radial Dial", "NSPanel", "⌘⇧M", "双击", "3.2.0"):
-            self.assertIn(keyword, release_notes, f"RELEASE_NOTES.md missing key v3.2.0 summary topic: {keyword}")
+        for keyword in ("Radial Dial", "NSPanel", "⌘⇧M", "双击", "最近 24 次采样", "3.3.0"):
+            self.assertIn(keyword, release_notes, f"RELEASE_NOTES.md missing key v3.3.0 summary topic: {keyword}")
 
         main_view = (SOURCES / "Views/MainView.swift").read_text(encoding="utf-8")
         self.assertIn("CFBundleShortVersionString", main_view)
-        self.assertIn('?? "3.2.0"', main_view)
+        self.assertIn('?? "3.3.0"', main_view)
         for rel_path, content in read_swift_files().items():
             self.assertNotIn('?? "3.0.0"', content, f"Stale fallback version 3.0.0 in {rel_path}")
 
