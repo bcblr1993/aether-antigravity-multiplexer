@@ -65,7 +65,7 @@ struct MainView: View {
     @State private var consoleExpanded = true
     @State private var autoCheckUpdates = true
 
-    private var appVersion: String { Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "3.5.0" }
+    private var appVersion: String { Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "3.6.0" }
     private var palette: TahoePalette {
         appearance.resolvePalette(systemScheme: systemScheme)
     }

@@ -103,6 +103,7 @@ final class InstanceStore: ObservableObject {
     private static let sourceProbeCacheKey = "sourceProbeCacheV1"
     private static let maxConsoleOutputCharacters = 64_000
     private static let requiredPatchVersion = 2
+    private static let iso8601Formatter = ISO8601DateFormatter()
 
     nonisolated private static let cdpSession: URLSession = {
         let cfg = URLSessionConfiguration.ephemeral
@@ -244,7 +245,7 @@ final class InstanceStore: ObservableObject {
             compatibility = "结构不兼容"
         }
         var diag = payload
-        diag["checkedAt"] = ISO8601DateFormatter().string(from: Date())
+        diag["checkedAt"] = Self.iso8601Formatter.string(from: Date())
         diag["sourceVersion"] = sourceVersion
         if let jsonData = try? JSONSerialization.data(withJSONObject: diag, options: [.prettyPrinted, .sortedKeys]),
            let jsonString = String(data: jsonData, encoding: .utf8) {
@@ -568,6 +569,17 @@ final class InstanceStore: ObservableObject {
             }
         }
         let sorted = found.sorted { $0.isOriginal != $1.isOriginal ? $0.isOriginal : $0.index < $1.index }
+        let validIDs = Set(sorted.map(\.id))
+        let validProfiles = Set(sorted.map(\.profileURL))
+        lastOpenTime = lastOpenTime.filter { validIDs.contains($0.key) }
+        lastNotifiedStates = lastNotifiedStates.filter { validIDs.contains($0.key) }
+        taskStartTimes = taskStartTimes.filter { validIDs.contains($0.key) }
+        localNetworkVerifiedBundles = localNetworkVerifiedBundles.intersection(validIDs)
+        activeConversationURLs = activeConversationURLs.filter { validIDs.contains($0.key) }
+        metricHistory = metricHistory.filter { validIDs.contains($0.key) }
+        resourceMetrics = resourceMetrics.filter { validIDs.contains($0.key) }
+        diskUsages = diskUsages.filter { validIDs.contains($0.key) }
+        TelemetryScanner.pruneCaches(validIDs: validIDs, validProfiles: validProfiles)
         syncAppStorageSettings(for: sorted)
         ensureCloneLocalNetworkIsolation(for: sorted)
         lastOpenWindowBundles = Set(sorted.filter { $0.running && !$0.isHidden }.map(\.bundleID))

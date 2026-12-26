@@ -622,6 +622,20 @@ class CompatibilityTests(unittest.TestCase):
                 "cred",
             )
 
+    def test_mmap_dynamic_offset_and_credential_validation(self):
+        import mmap
+        from create_instance import find_keyring_bypass_offset, validate_credential_namespace
+
+        blob, expected = _make_synthetic_macho_go()
+        with tempfile.TemporaryDirectory() as directory:
+            binary = pathlib.Path(directory) / "language_server"
+            binary.write_bytes(blob)
+            with open(binary, "rb") as stream, mmap.mmap(stream.fileno(), 0, access=mmap.ACCESS_READ) as mm:
+                offset, sym = find_keyring_bypass_offset(mm)
+                validate_credential_namespace(mm, "mmap cred")
+                self.assertEqual(offset, expected)
+                self.assertEqual(sym, "google3/pkg/codeassistclient.shouldBypassKeyring")
+
 
 if __name__ == "__main__":
     unittest.main()

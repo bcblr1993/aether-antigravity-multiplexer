@@ -20,11 +20,15 @@ enum NativeProcessMonitor {
 
     static func getProcessTreePids(root: pid_t) -> [pid_t] {
         guard root > 0 else { return [] }
-        var pids: [pid_t] = [root], queue: [pid_t] = [root], visited = Set<pid_t>([root])
-        while !queue.isEmpty {
-            let parent = queue.removeFirst()
-            var capacity = 256
-            var buffer = [pid_t](repeating: 0, count: capacity)
+        var pids: [pid_t] = [root], visited = Set<pid_t>([root])
+        pids.reserveCapacity(24)
+        visited.reserveCapacity(24)
+        var capacity = 256
+        var buffer = [pid_t](repeating: 0, count: capacity)
+        var head = 0
+        while head < pids.count {
+            let parent = pids[head]
+            head += 1
             var bytes = proc_listpids(UInt32(PROC_PPID_ONLY), UInt32(parent), &buffer, Int32(capacity * MemoryLayout<pid_t>.stride))
             while bytes > 0 && Int(bytes) >= capacity * MemoryLayout<pid_t>.stride {
                 capacity *= 2
@@ -35,7 +39,6 @@ enum NativeProcessMonitor {
             for i in 0..<(Int(bytes) / MemoryLayout<pid_t>.stride) {
                 let child = buffer[i]
                 if child > 0 && visited.insert(child).inserted {
-                    queue.append(child)
                     pids.append(child)
                 }
             }
@@ -102,16 +105,36 @@ enum TelemetryScanner {
     private static var lastDirectoryScanTime: [URL: Date] = [:]
     private static var parsedTailCache: [URL: (modDate: Date, isRunning: Bool, cachedAt: Date, activity: InstanceActivity)] = [:]
     private static var appBundleSizeCache: [String: (modDate: Date, bytes: Int64)] = [:]
+    private static let maxTailCacheEntries = 64
+    private static let htmlCommentRegex = try? NSRegularExpression(pattern: #"<!--[\s\S]*?-->"#)
+    private static let markdownTokenRegex = try? NSRegularExpression(pattern: #"[#*`>-]+"#)
 
     static func clearStoppedCache() {
         cacheLock.lock(); stoppedActivityCache.removeAll(); cacheLock.unlock()
     }
 
     static func invalidateCache(for item: ManagedInstance) {
+        let prefix = item.profileURL.standardizedFileURL.path + "/"
         cacheLock.lock()
         stoppedActivityCache.removeValue(forKey: item.id)
         lastKnownTranscripts.removeValue(forKey: item.profileURL)
         lastDirectoryScanTime.removeValue(forKey: item.profileURL)
+        appBundleSizeCache.removeValue(forKey: item.id)
+        parsedTailCache = parsedTailCache.filter { !$0.key.standardizedFileURL.path.hasPrefix(prefix) }
+        cacheLock.unlock()
+    }
+
+    static func pruneCaches(validIDs: Set<String>, validProfiles: Set<URL>) {
+        let validPrefixes = validProfiles.map { $0.standardizedFileURL.path + "/" }
+        cacheLock.lock()
+        stoppedActivityCache = stoppedActivityCache.filter { validIDs.contains($0.key) }
+        appBundleSizeCache = appBundleSizeCache.filter { validIDs.contains($0.key) }
+        lastKnownTranscripts = lastKnownTranscripts.filter { validProfiles.contains($0.key) }
+        lastDirectoryScanTime = lastDirectoryScanTime.filter { validProfiles.contains($0.key) }
+        parsedTailCache = parsedTailCache.filter { entry in
+            let p = entry.key.standardizedFileURL.path
+            return validPrefixes.contains { p.hasPrefix($0) }
+        }
         cacheLock.unlock()
     }
 
@@ -245,7 +268,16 @@ enum TelemetryScanner {
             return cached.activity
         }
         let activity = parseTranscriptTailUncached(at: url, modDate: modDate, isRunning: isRunning, convID: convID)
-        cacheLock.lock(); parsedTailCache[url] = (modDate, isRunning, now, activity); cacheLock.unlock()
+        cacheLock.lock()
+        parsedTailCache[url] = (modDate, isRunning, now, activity)
+        if parsedTailCache.count > maxTailCacheEntries {
+            parsedTailCache = parsedTailCache.filter { now.timeIntervalSince($0.value.cachedAt) < 120.0 }
+            if parsedTailCache.count > maxTailCacheEntries {
+                let oldest = parsedTailCache.sorted { $0.value.cachedAt < $1.value.cachedAt }.prefix(parsedTailCache.count - maxTailCacheEntries)
+                for (k, _) in oldest { parsedTailCache.removeValue(forKey: k) }
+            }
+        }
+        cacheLock.unlock()
         return activity
     }
 
@@ -400,11 +432,15 @@ enum TelemetryScanner {
     }
 
     private static func cleanSnippet(_ raw: String) -> String {
-        let stripped = raw
+        var stripped = raw
             .replacingOccurrences(of: "<USER_REQUEST>", with: "")
             .replacingOccurrences(of: "</USER_REQUEST>", with: "")
-            .replacingOccurrences(of: #"<!--[\s\S]*?-->"#, with: "", options: .regularExpression)
-            .replacingOccurrences(of: #"[#*`>-]+"#, with: " ", options: .regularExpression)
+        if let rx = htmlCommentRegex {
+            stripped = rx.stringByReplacingMatches(in: stripped, range: NSRange(stripped.startIndex..., in: stripped), withTemplate: "")
+        }
+        if let rx = markdownTokenRegex {
+            stripped = rx.stringByReplacingMatches(in: stripped, range: NSRange(stripped.startIndex..., in: stripped), withTemplate: " ")
+        }
         let firstLine = stripped.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
             .first { !$0.isEmpty && !$0.hasPrefix("Created At:") && !$0.hasPrefix("The current local time") } ?? ""
         return String(firstLine.prefix(48))

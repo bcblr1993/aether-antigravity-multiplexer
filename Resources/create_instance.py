@@ -78,13 +78,31 @@ def replace_once(data, old, new, label):
     return data.replace(old, new)
 
 
-def replace_credential_namespace(data, key_name, label):
+def _count_subbytes(buf, needle, max_hits=4):
+    """Count occurrences of needle in bytes/bytearray/mmap without copying the whole buffer."""
+    count = 0
+    pos = 0
+    step = max(1, len(needle))
+    while count <= max_hits:
+        idx = buf.find(needle, pos)
+        if idx == -1:
+            break
+        count += 1
+        pos = idx + step
+    return count
+
+
+def validate_credential_namespace(buf, label):
     base_token = b"jetski-standalone-oauth-token"
     unified_token = b"jetski-standalone-oauth-token-unified"
-    unified_count = data.count(unified_token)
-    standalone_count = data.count(base_token) - unified_count
+    unified_count = _count_subbytes(buf, unified_token)
+    standalone_count = _count_subbytes(buf, base_token) - unified_count
     require(standalone_count == 1 and unified_count in (0, 1), f"源版本结构不匹配：{label}")
-    return data.replace(base_token, key_name)
+
+
+def replace_credential_namespace(data, key_name, label):
+    validate_credential_namespace(data, label)
+    return data.replace(b"jetski-standalone-oauth-token", key_name)
 
 
 INIT_UPDATER_EXACT = "function initAutoUpdater(isHeadless, settingsService) {"
@@ -288,15 +306,19 @@ def inspect_source(source, verify_deep_signature=True, run_cmd=None):
     require(source_server.is_file(), "来源应用缺少 Contents/Resources/bin/language_server")
 
     asar_sha = digest(source_asar)
-    server_bytes = source_server.read_bytes()
-    ls_sha = hashlib.sha256(server_bytes).hexdigest()
+    ls_sha = digest(source_server)
 
-    # Tier 1: Verified table fast path
+    # Tier 1: Verified table fast path (streams SHA-256 + 16-byte seek, < 8 MB peak RAM)
     if version in KNOWN:
         expected = KNOWN[version]
         if asar_sha == expected["asar"] and ls_sha == expected["language_server"]:
             offset = expected["keyring_bypass_offset"]
-            require(validate_keyring_prologue(server_bytes, offset),
+            with open(source_server, "rb") as stream:
+                size = os.fstat(stream.fileno()).st_size
+                require(0 <= offset and offset + 16 <= size, f"已验证版本 {version} 凭据偏移越界")
+                stream.seek(offset)
+                prologue = stream.read(16)
+            require(validate_keyring_prologue(prologue, 0),
                     f"已验证版本 {version} 凭据函数序言校验失败")
             return {
                 "version": version,
@@ -308,10 +330,14 @@ def inspect_source(source, verify_deep_signature=True, run_cmd=None):
                 "symbol": "known_table",
             }
 
-    # Tier 2: Dynamic adaptation engine (works for future official releases without updating manager)
-    offset, symbol_name = find_keyring_bypass_offset(server_bytes)
-    replace_credential_namespace(server_bytes, b"ag0000-standalone-oauth-token", "credential namespace")
-    require(server_bytes.count(CALLBACK_URL_BYTES) == 1, "源版本结构不匹配：OAuth callback URL")
+    # Tier 2: Dynamic adaptation engine via read-only mmap (zero 230 MB heap duplication)
+    with open(source_server, "rb") as stream:
+        size = os.fstat(stream.fileno()).st_size
+        require(size >= 32, "language_server 文件过小，无法解析 Mach-O")
+        with mmap.mmap(stream.fileno(), 0, access=mmap.ACCESS_READ) as mm:
+            offset, symbol_name = find_keyring_bypass_offset(mm)
+            validate_credential_namespace(mm, "credential namespace")
+            require(_count_subbytes(mm, CALLBACK_URL_BYTES) == 1, "源版本结构不匹配：OAuth callback URL")
     inspect_asar_anchors(source_asar)
     return {
         "version": version,

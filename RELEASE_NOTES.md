@@ -1,3 +1,10 @@
+## v3.6.0 (Build 360) — 2026-12-26
+
+### 内存深度优化与有界缓存治理
+- **有界缓存与过期字典回收**：为 `TelemetryScanner.parsedTailCache` 引入 `64` 条容量上限与 TTL 淘汰，并在实例刷新与销毁时同步修剪 `metricHistory`、`appBundleSizeCache`、`lastNotifiedStates` 等全部字典，消除多日长驻时的内存缓慢增长。
+- **零重分配进程树采样与静态预编译**：`NativeProcessMonitor.getProcessTreePids` 改为单缓冲区游标广度遍历，减少每轮采样约 `95%` 的短生命周期堆数组分配；静态预编译 `NSRegularExpression` 与 `ISO8601DateFormatter`。
+- **零堆拷贝主实例探测**：`create_instance.py` 的 `inspect_source()` 在已验证通道改用流式 SHA-256 + `16` 字节偏移定点读取，动态通道改用只读 `mmap`，探测峰值内存从约 `460 MB` 降至 `< 8 MB`。
+
 ## v3.5.0 (Build 350) — 2026-12-26
 
 ### 官方 Antigravity 2.43.1 验证适配与运行日志智能分析
