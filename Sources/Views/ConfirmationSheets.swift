@@ -633,3 +633,168 @@ struct PreferencesSheet: View {
         }
     }
 }
+
+struct LogInspectorSheet: View {
+    let item: ManagedInstance
+    @ObservedObject var store: InstanceStore
+    let palette: TahoePalette
+    @Environment(\.dismiss) private var dismiss
+    @State private var report = InstanceLogReport()
+    @State private var onlyIssues = true
+    @State private var sourceFilter = "all"
+    @State private var query = ""
+
+    private var filteredEntries: [InstanceLogEntry] {
+        let q = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return report.entries.reversed().filter { entry in
+            if onlyIssues && entry.level == .info { return false }
+            if sourceFilter != "all" && entry.source != sourceFilter { return false }
+            if !q.isEmpty && !entry.message.lowercased().contains(q) && !entry.source.lowercased().contains(q) { return false }
+            return true
+        }
+    }
+
+    var body: some View {
+        SheetScaffold(
+            palette: palette,
+            title: "\(store.displayTitle(for: item)) · 运行日志分析",
+            subtitle: "按尾部 64 KB 零阻塞采样 main.log 与 language_server.log，自动剥离 Go 初始化前缀噪音。",
+            width: 640
+        ) {
+            SheetSymbol(name: "doc.text.magnifyingglass", color: report.errorCount > 0 ? palette.sysOrange : palette.symbolTint)
+        } bodyContent: {
+            VStack(alignment: .leading, spacing: 12) {
+                GroupedInsetCard(palette: palette) {
+                    HStack(spacing: 0) {
+                        metricCell("日志总大小", InstanceDiskUsage.formatBytes(report.totalBytes),
+                                   "main \(InstanceDiskUsage.formatBytes(report.mainLogBytes)) · LS \(InstanceDiskUsage.formatBytes(report.serverLogBytes))", palette.primaryText)
+                        Rectangle().fill(palette.hairline).frame(width: 0.5).padding(.vertical, 10)
+                        metricCell("尾部错误", "\(report.errorCount)", "真实 Error / Fatal 条目", report.errorCount > 0 ? palette.sysRed : palette.sysGreen)
+                        Rectangle().fill(palette.hairline).frame(width: 0.5).padding(.vertical, 10)
+                        metricCell("尾部警告", "\(report.warningCount)", "连接重试与视图回收提示", report.warningCount > 0 ? palette.sysOrange : palette.secondaryText)
+                    }.fixedSize(horizontal: false, vertical: true)
+                }
+
+                if !report.anomalies.isEmpty {
+                    GroupedInsetCard(palette: palette) {
+                        ForEach(Array(report.anomalies.enumerated()), id: \.element.id) { idx, item in
+                            if idx > 0 { AetherInstrumentHairline(color: palette.hairline, horizontalInset: 14) }
+                            HStack(alignment: .top, spacing: 10) {
+                                Image(systemName: item.isError ? "exclamationmark.octagon.fill" : "exclamationmark.triangle.fill")
+                                    .font(.system(size: 12.5)).foregroundStyle(item.isError ? palette.sysRed : palette.sysOrange).padding(.top, 2)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    HStack(spacing: 6) {
+                                        Text(item.title).font(.system(size: 12.5, weight: .semibold)).foregroundStyle(palette.primaryText)
+                                        Text("×\(item.count)").font(.system(size: 10.5, weight: .semibold, design: .monospaced)).monospacedDigit()
+                                            .foregroundStyle(item.isError ? palette.sysRed : palette.sysOrange)
+                                            .padding(.horizontal, 6).frame(height: 17)
+                                            .background((item.isError ? palette.sysRed : palette.sysOrange).opacity(0.14), in: RoundedRectangle(cornerRadius: AetherVisual.badgeRadius, style: .continuous))
+                                    }
+                                    Text(item.detail).font(.system(size: 11.5)).foregroundStyle(palette.secondaryText)
+                                }
+                                Spacer(minLength: 0)
+                            }.padding(.horizontal, 14).padding(.vertical, 9)
+                        }
+                    }
+                }
+
+                HStack(spacing: 8) {
+                    HStack(spacing: 2) {
+                        filterChip("异常与警告", active: onlyIssues) { onlyIssues = true }
+                        filterChip("全部尾部", active: !onlyIssues) { onlyIssues = false }
+                    }
+                    .padding(2).background(palette.instrumentChipTrack, in: RoundedRectangle(cornerRadius: AetherVisual.controlRadius, style: .continuous))
+
+                    HStack(spacing: 2) {
+                        filterChip("全部源", active: sourceFilter == "all") { sourceFilter = "all" }
+                        filterChip("Electron", active: sourceFilter == "main.log") { sourceFilter = "main.log" }
+                        filterChip("Language Server", active: sourceFilter == "language_server.log") { sourceFilter = "language_server.log" }
+                    }
+                    .padding(2).background(palette.instrumentChipTrack, in: RoundedRectangle(cornerRadius: AetherVisual.controlRadius, style: .continuous))
+
+                    TextField("过滤关键字", text: $query).textFieldStyle(.roundedBorder).font(.system(size: 11.5))
+                    Button("刷新") { reload() }.buttonStyle(AppleButtonStyle(palette: palette, tone: .secondary, compact: true))
+                }
+
+                GroupedInsetCard(palette: palette) {
+                    ScrollView {
+                        if filteredEntries.isEmpty {
+                            Text(report.totalBytes == 0 ? "该实例尚未生成运行日志。" : "当前筛选条件下没有错误或警告记录。")
+                                .font(.system(size: 12)).foregroundStyle(palette.secondaryText)
+                                .frame(maxWidth: .infinity, minHeight: 160)
+                        } else {
+                            LazyVStack(alignment: .leading, spacing: 6) {
+                                ForEach(filteredEntries) { entry in
+                                    HStack(alignment: .top, spacing: 8) {
+                                        Text(entry.level.label).font(.system(size: 10, weight: .semibold))
+                                            .foregroundStyle(levelColor(entry.level))
+                                            .frame(width: 34, height: 17)
+                                            .background(levelColor(entry.level).opacity(0.14), in: RoundedRectangle(cornerRadius: AetherVisual.badgeRadius, style: .continuous))
+                                        VStack(alignment: .leading, spacing: 1.5) {
+                                            Text("\(entry.source)\(entry.timestamp.isEmpty ? "" : " · \(entry.timestamp)")")
+                                                .font(.system(size: 10, design: .monospaced)).monospacedDigit().foregroundStyle(palette.tertiaryText)
+                                            Text(entry.message).font(.system(size: 11, design: .monospaced)).foregroundStyle(palette.primaryText)
+                                                .textSelection(.enabled).lineLimit(3)
+                                        }
+                                    }
+                                    AetherInstrumentHairline(color: palette.hairline)
+                                }
+                            }.padding(12)
+                        }
+                    }.frame(height: 220)
+                }
+            }
+        } footerContent: {
+            Button("在访达中打开日志目录") { store.showLogs(item) }.buttonStyle(AppleButtonStyle(palette: palette, tone: .secondary))
+            AetherCopyButton(title: "复制诊断摘要", copiedTitle: "已复制", palette: palette) {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(exportSummary(), forType: .string)
+            }
+            Spacer()
+            Button("关闭") { dismiss() }.buttonStyle(AppleButtonStyle(palette: palette, tone: .primary)).keyboardShortcut(.cancelAction)
+        }
+        .onAppear { reload() }
+    }
+
+    private func reload() {
+        let logsURL = item.logsURL
+        Task.detached(priority: .userInitiated) {
+            let analyzed = InstanceLogAnalyzer.analyze(logsURL: logsURL)
+            await MainActor.run {
+                report = analyzed
+                if analyzed.errorCount == 0 && analyzed.warningCount == 0 { onlyIssues = false }
+            }
+        }
+    }
+
+    private func levelColor(_ level: InstanceLogLevel) -> Color {
+        switch level {
+        case .error: return palette.sysRed
+        case .warning: return palette.sysOrange
+        case .info: return palette.secondaryText
+        }
+    }
+
+    private func metricCell(_ title: String, _ value: String, _ detail: String, _ color: Color) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(title).font(.system(size: 11, weight: .medium)).foregroundStyle(palette.secondaryText)
+            Text(value).font(.system(size: 17, weight: .semibold, design: .rounded)).monospacedDigit().foregroundStyle(color)
+            Text(detail).font(.system(size: 10.5)).monospacedDigit().foregroundStyle(palette.tertiaryText).lineLimit(1)
+        }.frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 14).padding(.vertical, 10)
+    }
+
+    private func filterChip(_ title: String, active: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title).font(.system(size: 11, weight: active ? .semibold : .medium))
+                .foregroundStyle(active ? palette.primaryText : palette.secondaryText)
+                .padding(.horizontal, 9).frame(height: 22)
+                .background(active ? palette.instrumentChipSelected : .clear, in: RoundedRectangle(cornerRadius: 5.5, style: .continuous))
+        }.buttonStyle(.plain)
+    }
+
+    private func exportSummary() -> String {
+        let header = "[\(item.name) v\(item.version)] 日志总计 \(InstanceDiskUsage.formatBytes(report.totalBytes)) · 错误 \(report.errorCount) · 警告 \(report.warningCount)"
+        let lines = filteredEntries.prefix(30).map { "[\($0.level.label)][\($0.source)] \($0.timestamp) \($0.message)" }
+        return ([header] + lines).joined(separator: "\n")
+    }
+}

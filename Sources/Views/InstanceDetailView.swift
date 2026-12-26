@@ -100,7 +100,7 @@ struct InstanceDetailInspector: View {
     @ObservedObject var store: InstanceStore
     @ObservedObject var appearance: AppearanceStore
     let palette: TahoePalette
-    let onUpgrade, onForceSync, onClearWorkspace, onDestroy: () -> Void
+    let onUpgrade, onForceSync, onInspectLogs, onClearWorkspace, onDestroy: () -> Void
 
     @State private var isEditingAlias = false
     @State private var aliasDraft = ""
@@ -406,7 +406,8 @@ struct InstanceDetailInspector: View {
                 formRow("快捷操作") {
                     HStack(spacing: 8) {
                         Button("在访达中显示应用") { store.reveal(item) }.buttonStyle(AppleButtonStyle(palette: palette, tone: .secondary, compact: true))
-                        Button("查看运行日志") { store.showLogs(item) }.buttonStyle(AppleButtonStyle(palette: palette, tone: .secondary, compact: true))
+                        Button("日志分析", action: onInspectLogs).buttonStyle(AppleButtonStyle(palette: palette, tone: .secondary, compact: true))
+                        Button("日志目录") { store.showLogs(item) }.buttonStyle(AppleButtonStyle(palette: palette, tone: .secondary, compact: true))
                     }
                 }
                 if !item.isOriginal {

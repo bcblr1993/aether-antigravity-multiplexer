@@ -1,3 +1,9 @@
+## v3.5.0 (Build 350) — 2026-12-26
+
+### 官方 Antigravity 2.43.1 验证适配与运行日志智能分析
+- 内置官方 Apple Silicon `Antigravity 2.43.1`（`93` 个 `dist/` 模块、`keyring_bypass_offset: 32121472`）签名与哈希验证指纹，命中零延迟快速校验通道。
+- 新增实例**运行日志智能分析器**（`InstanceLogAnalyzer` + `LogInspectorSheet`）：按尾部 `64 KB` 零阻塞读取 `main.log` 与 `language_server.log`，自动剥离 Go `logging before google.Init:` 前缀噪音，精准分级汇总登录凭据、网络/Mesh 通道及内置浏览器视图异常，并支持按级别/来源/关键字过滤与一键复制诊断摘要。
+
 ## v3.4.0 (Build 340) — 2026-12-25
 
 ### 软件更新

@@ -73,27 +73,27 @@ class TestV200AppleNativeContract(unittest.TestCase):
         self.assertGreater(total_lines, 500, "Total Swift line count suspiciously low")
         update_lines = sum(len(swift_files[path].splitlines()) for path in (
             "Sources/Services/UpdateController.swift", "Sources/Views/UpdatePage.swift"))
-        self.assertLess(total_lines - update_lines, 7100)
+        self.assertLess(total_lines - update_lines, 7800)
         self.assertLess(update_lines, 400)
 
     def test_2_version_info_plist_release_notes_and_build_script(self):
         plist_data = plistlib.loads((ROOT / "Info.plist").read_bytes())
-        self.assertEqual(plist_data.get("CFBundleShortVersionString"), "3.4.0")
-        self.assertEqual(plist_data.get("CFBundleVersion"), "340")
+        self.assertEqual(plist_data.get("CFBundleShortVersionString"), "3.5.0")
+        self.assertEqual(plist_data.get("CFBundleVersion"), "350")
 
         release_notes = (ROOT / "RELEASE_NOTES.md").read_text(encoding="utf-8")
         self.assertTrue(
-            release_notes.lstrip().startswith("## v3.4.0 (Build 340) — 2026-12-25"),
-            "RELEASE_NOTES.md must start with v3.4.0 (Build 340) — 2026-12-25 heading",
+            release_notes.lstrip().startswith("## v3.5.0 (Build 350) — 2026-12-26"),
+            "RELEASE_NOTES.md must start with v3.5.0 (Build 350) — 2026-12-26 heading",
         )
-        for keyword in ("Radial Dial", "NSPanel", "⌘⇧M", "双击", "最近 24 次采样", "更新说明只展示当前版本", "3.4.0"):
-            self.assertIn(keyword, release_notes, f"RELEASE_NOTES.md missing key v3.4.0 summary topic: {keyword}")
+        for keyword in ("2.43.1", "32121472", "InstanceLogAnalyzer", "LogInspectorSheet", "Radial Dial", "3.5.0"):
+            self.assertIn(keyword, release_notes, f"RELEASE_NOTES.md missing key v3.5.0 summary topic: {keyword}")
 
         main_view = (SOURCES / "Views/MainView.swift").read_text(encoding="utf-8")
         self.assertIn("CFBundleShortVersionString", main_view)
-        self.assertIn('?? "3.4.0"', main_view)
+        self.assertIn('?? "3.5.0"', main_view)
         for rel_path, content in read_swift_files().items():
-            self.assertNotIn('?? "3.0.0"', content, f"Stale fallback version 3.0.0 in {rel_path}")
+            self.assertNotIn('?? "3.4.0"', content, f"Stale fallback version 3.4.0 in {rel_path}")
 
         build_sh = (ROOT / "build.sh").read_text(encoding="utf-8")
         self.assertNotIn("manage_backups.py", build_sh)
@@ -263,8 +263,11 @@ class TestV200AppleNativeContract(unittest.TestCase):
         self.assertIn("optionKey", hotkeys)
 
         sheets = (SOURCES / "Views/ConfirmationSheets.swift").read_text(encoding="utf-8")
-        for sheet_name in ("CreateInstanceSheet", "FastUpgradeSheet", "DangerConfirmationSheet", "PreferencesSheet"):
+        for sheet_name in ("CreateInstanceSheet", "FastUpgradeSheet", "DangerConfirmationSheet", "PreferencesSheet", "LogInspectorSheet"):
             self.assertIn(sheet_name, sheets)
+        activity_src = (SOURCES / "Services/ActivityMonitor.swift").read_text(encoding="utf-8")
+        self.assertIn("enum InstanceLogAnalyzer", activity_src)
+        self.assertIn("ERROR: logging before google.Init: ", activity_src)
 
         app_entry = (SOURCES / "App/MultiplexerApp.swift").read_text(encoding="utf-8")
         self.assertIn("@main", app_entry)

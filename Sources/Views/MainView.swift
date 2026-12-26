@@ -61,10 +61,11 @@ struct MainView: View {
     @State private var upgradeRequest: UpgradeRequest?
     @State private var pendingClear: ManagedInstance?
     @State private var pendingDestroy: ManagedInstance?
+    @State private var inspectingLogs: ManagedInstance?
     @State private var consoleExpanded = true
     @State private var autoCheckUpdates = true
 
-    private var appVersion: String { Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "3.4.0" }
+    private var appVersion: String { Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "3.5.0" }
     private var palette: TahoePalette {
         appearance.resolvePalette(systemScheme: systemScheme)
     }
@@ -192,6 +193,10 @@ struct MainView: View {
         }
         .sheet(item: $pendingDestroy) { item in
             DangerConfirmationSheet(mode: .destroyInstance, item: item, busy: store.busy, palette: palette) { store.destroy(item) }
+                .preferredColorScheme(appearance.appTheme.colorScheme)
+        }
+        .sheet(item: $inspectingLogs) { item in
+            LogInspectorSheet(item: item, store: store, palette: palette)
                 .preferredColorScheme(appearance.appTheme.colorScheme)
         }
     }
@@ -340,6 +345,7 @@ struct MainView: View {
                         item: item, store: store, appearance: appearance, palette: palette,
                         onUpgrade: { upgradeRequest = UpgradeRequest(instances: [item], force: false) },
                         onForceSync: { upgradeRequest = UpgradeRequest(instances: [item], force: true) },
+                        onInspectLogs: { inspectingLogs = item },
                         onClearWorkspace: { pendingClear = item },
                         onDestroy: { pendingDestroy = item }
                     )

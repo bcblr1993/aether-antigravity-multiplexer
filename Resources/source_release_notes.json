@@ -1,5 +1,13 @@
 [
   {
+    "version": "2.43.1",
+    "highlights": [
+      "同步验证官方 Antigravity 2.43.1（Apple Silicon）核心 app.asar 与 language_server 运行时（保持 93 个内置 dist 模块结构）。",
+      "管理器已完成官方 2.43.1 的 Google 签名（TeamIdentifier=EQHXZ8M8AV）、app.asar 与 language_server 指纹校验，并更新凭据隔离偏移（keyring_bypass_offset: 32121472）。",
+      "完整支持基于官方 Antigravity 2.43.1 极速克隆新分身及现有分身一键无损原子升级。"
+    ]
+  },
+  {
     "version": "2.42.0",
     "highlights": [
       "同步适配官方 Antigravity 2.42.0（Apple Silicon）核心 app.asar 与 language_server 运行时（保持 93 个内置 dist 模块结构）。",

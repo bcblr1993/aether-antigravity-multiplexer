@@ -425,3 +425,139 @@ enum TelemetryScanner {
         return "\(Int(seconds / 86400))天前"
     }
 }
+
+enum InstanceLogLevel: String, CaseIterable, Sendable {
+    case info, warning, error
+    var label: String {
+        switch self {
+        case .info: return "信息"
+        case .warning: return "警告"
+        case .error: return "错误"
+        }
+    }
+}
+
+struct InstanceLogEntry: Identifiable, Equatable, Sendable {
+    let id: Int
+    let source: String
+    let timestamp: String
+    let level: InstanceLogLevel
+    let message: String
+}
+
+struct InstanceLogAnomaly: Identifiable, Equatable, Sendable {
+    var id: String { title }
+    let title: String
+    let detail: String
+    let count: Int
+    let isError: Bool
+}
+
+struct InstanceLogReport: Equatable, Sendable {
+    var mainLogBytes: Int64 = 0
+    var serverLogBytes: Int64 = 0
+    var errorCount: Int = 0
+    var warningCount: Int = 0
+    var entries: [InstanceLogEntry] = []
+    var anomalies: [InstanceLogAnomaly] = []
+    var totalBytes: Int64 { mainLogBytes + serverLogBytes }
+}
+
+/// Tail-only (max 64 KB per log) diagnostic analyzer for Electron `main.log` and Go `language_server.log`.
+enum InstanceLogAnalyzer {
+    private static let glogPrefix = "ERROR: logging before google.Init: "
+    private static let tailLimitBytes: UInt64 = 65_536
+
+    static func analyze(logsURL: URL) -> InstanceLogReport {
+        let mainURL = logsURL.appendingPathComponent("main.log")
+        let lsURL = logsURL.appendingPathComponent("language_server.log")
+        let (mainBytes, mainTail) = readTail(at: mainURL)
+        let (lsBytes, lsTail) = readTail(at: lsURL)
+
+        var entries: [InstanceLogEntry] = []
+        var nextID = 1
+        for raw in mainTail {
+            let parsed = parseMainLine(raw, id: nextID)
+            entries.append(parsed); nextID += 1
+        }
+        for raw in lsTail {
+            let parsed = parseServerLine(raw, id: nextID)
+            entries.append(parsed); nextID += 1
+        }
+
+        let errors = entries.filter { $0.level == .error }.count
+        let warnings = entries.filter { $0.level == .warning }.count
+        return InstanceLogReport(
+            mainLogBytes: mainBytes,
+            serverLogBytes: lsBytes,
+            errorCount: errors,
+            warningCount: warnings,
+            entries: Array(entries.suffix(160)),
+            anomalies: summarizeAnomalies(from: entries)
+        )
+    }
+
+    private static func readTail(at url: URL) -> (Int64, [String]) {
+        guard let handle = try? FileHandle(forReadingFrom: url) else { return (0, []) }
+        defer { try? handle.close() }
+        let total = (try? handle.seekToEnd()) ?? 0
+        guard total > 0 else { return (0, []) }
+        let chunk = min(total, tailLimitBytes)
+        try? handle.seek(toOffset: total - chunk)
+        let text = String(decoding: handle.readDataToEndOfFile(), as: UTF8.self)
+        var lines = text.split(whereSeparator: \.isNewline).map(String.init)
+        if total > chunk, lines.count > 1 { lines.removeFirst() }
+        return (Int64(total), lines)
+    }
+
+    static func parseMainLine(_ raw: String, id: Int) -> InstanceLogEntry {
+        var rest = raw.trimmingCharacters(in: .whitespaces)
+        var ts = ""
+        if rest.hasPrefix("["), let close = rest.firstIndex(of: "]") {
+            ts = String(rest[rest.index(after: rest.startIndex)..<close])
+            rest = String(rest[rest.index(after: close)...]).trimmingCharacters(in: .whitespaces)
+        }
+        var level: InstanceLogLevel = .info
+        if rest.hasPrefix("["), let close = rest.firstIndex(of: "]") {
+            let tag = rest[rest.index(after: rest.startIndex)..<close].lowercased()
+            if tag.contains("err") { level = .error }
+            else if tag.contains("warn") { level = .warning }
+            rest = String(rest[rest.index(after: close)...]).trimmingCharacters(in: .whitespaces)
+        }
+        return InstanceLogEntry(id: id, source: "main.log", timestamp: ts, level: level, message: rest)
+    }
+
+    static func parseServerLine(_ raw: String, id: Int) -> InstanceLogEntry {
+        var line = raw.trimmingCharacters(in: .whitespaces)
+        if line.hasPrefix(glogPrefix) { line = String(line.dropFirst(glogPrefix.count)) }
+        var level: InstanceLogLevel = .info
+        var ts = ""
+        if let first = line.first, "IWEF".contains(first), line.count > 20 {
+            let digits = line.dropFirst().prefix(4)
+            if digits.allSatisfy(\.isNumber) {
+                level = (first == "E" || first == "F") ? .error : (first == "W" ? .warning : .info)
+                if let bracket = line.firstIndex(of: "]") {
+                    let header = line[line.index(after: line.startIndex)..<bracket]
+                    ts = header.split(separator: " ").prefix(2).joined(separator: " ")
+                    line = String(line[line.index(after: bracket)...]).trimmingCharacters(in: .whitespaces)
+                }
+            }
+        }
+        return InstanceLogEntry(id: id, source: "language_server.log", timestamp: ts, level: level, message: line)
+    }
+
+    private static func summarizeAnomalies(from entries: [InstanceLogEntry]) -> [InstanceLogAnomaly] {
+        var auth = 0, net = 0, webview = 0
+        for e in entries where e.level != .info {
+            let m = e.message
+            if m.contains("not logged into Antigravity") || m.contains("token source") || m.contains("keyring") { auth += 1 }
+            else if m.contains("ERR_TIMED_OUT") || m.contains("ERR_CONNECTION_REFUSED") || m.contains("DataChannel error") || m.contains("Failed to proxy") { net += 1 }
+            else if m.contains("webContents") || m.contains("ERR_BLOCKED_BY_RESPONSE") { webview += 1 }
+        }
+        var out: [InstanceLogAnomaly] = []
+        if auth > 0 { out.append(InstanceLogAnomaly(title: "登录凭据未就绪", detail: "检测到 OAuth Token 未授权或已失效，启动实例完成 Google 登录即可恢复。", count: auth, isError: true)) }
+        if net > 0 { out.append(InstanceLogAnomaly(title: "本地代理或远控连接波动", detail: "检测到临时端口连接拒绝、超时或 Mesh DataChannel 重置记录。", count: net, isError: false)) }
+        if webview > 0 { out.append(InstanceLogAnomaly(title: "内置浏览器 Guest 视图回收提示", detail: "内置预览标签页关闭后残留清理回调，不影响主会话稳定性。", count: webview, isError: false)) }
+        return out
+    }
+}
