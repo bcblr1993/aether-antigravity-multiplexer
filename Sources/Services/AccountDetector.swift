@@ -1,8 +1,14 @@
 import Foundation
 import Security
 
-/// Zero-permission, zero-network local Google account detector.
+/// Zero-permission, zero-network local Google account detector with mtime & TTL caching.
 enum AccountDetector {
+    private static let cacheLock = NSLock()
+    private static var keychainCache: (checkedAt: Date, hasCredential: Bool)?
+    private static var jsonEmailCache: [String: (modDate: Date, size: Int64, email: String)] = [:]
+    private static let keychainCacheTTL: TimeInterval = 30.0
+    private static let maxJsonCacheEntries = 64
+
     private static let legacyTokenMap: [Int: String] = [
         2: "second-standalone-oauth-token",
         3: "thirdx-standalone-oauth-token",
@@ -11,6 +17,13 @@ enum AccountDetector {
         6: "sixthx-standalone-oauth-token",
         7: "sevent-standalone-oauth-token",
     ]
+
+    static func invalidateCache() {
+        cacheLock.lock()
+        keychainCache = nil
+        jsonEmailCache.removeAll()
+        cacheLock.unlock()
+    }
 
     static func maskEmail(_ email: String) -> String {
         guard let atIndex = email.firstIndex(of: "@") else { return email }
@@ -37,8 +50,7 @@ enum AccountDetector {
         let fm = FileManager.default
         if candidates.contains(where: { file in
             let path = geminiDir.appendingPathComponent(file).path
-            guard fm.fileExists(atPath: path),
-                  let attrs = try? fm.attributesOfItem(atPath: path),
+            guard let attrs = try? fm.attributesOfItem(atPath: path),
                   let size = (attrs[.size] as? NSNumber)?.int64Value else { return false }
             return size > 0
         }) {
@@ -46,7 +58,9 @@ enum AccountDetector {
         }
         if item.isOriginal || item.index == 1 {
             let scopeURL = homeDirectory.appendingPathComponent("Library/Application Support/Antigravity/credential-user-scope")
-            if let raw = try? String(contentsOf: scopeURL, encoding: .utf8),
+            if let attrs = try? fm.attributesOfItem(atPath: scopeURL.path),
+               let size = (attrs[.size] as? NSNumber)?.int64Value, size > 0,
+               let raw = try? String(contentsOf: scopeURL, encoding: .utf8),
                !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 return true
             }
@@ -58,8 +72,17 @@ enum AccountDetector {
         return false
     }
 
-    /// Queries macOS Keychain attributes only (never reads secret data) to avoid triggering password prompts.
+    /// Queries macOS Keychain attributes only (never reads secret data) with a 30s TTL to avoid redundant securityd IPC.
     private static func hasOriginalKeychainCredential() -> Bool {
+        let now = Date()
+        cacheLock.lock()
+        if let cached = keychainCache, now.timeIntervalSince(cached.checkedAt) < keychainCacheTTL {
+            cacheLock.unlock()
+            return cached.hasCredential
+        }
+        cacheLock.unlock()
+
+        var matched = false
         for account in ["antigravity", "antigravity-unified"] {
             let query: [String: Any] = [
                 kSecClass as String: kSecClassGenericPassword,
@@ -70,31 +93,61 @@ enum AccountDetector {
             ]
             var result: CFTypeRef?
             if SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess {
-                return true
+                matched = true
+                break
             }
         }
-        return false
+        cacheLock.lock()
+        keychainCache = (now, matched)
+        cacheLock.unlock()
+        return matched
+    }
+
+    private static func cachedEmail(from fileURL: URL, keys: [String]) -> String {
+        let path = fileURL.standardizedFileURL.path
+        guard let attrs = try? FileManager.default.attributesOfItem(atPath: path),
+              let modDate = attrs[.modificationDate] as? Date,
+              let size = (attrs[.size] as? NSNumber)?.int64Value, size > 0 else {
+            return ""
+        }
+        cacheLock.lock()
+        if let hit = jsonEmailCache[path], hit.modDate == modDate, hit.size == size {
+            cacheLock.unlock()
+            return hit.email
+        }
+        cacheLock.unlock()
+
+        var extracted = ""
+        if let data = try? Data(contentsOf: fileURL),
+           let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+            for key in keys {
+                if let raw = (json[key] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty {
+                    extracted = raw
+                    break
+                }
+            }
+        }
+        cacheLock.lock()
+        if jsonEmailCache.count >= maxJsonCacheEntries && jsonEmailCache[path] == nil {
+            jsonEmailCache.removeAll(keepingCapacity: true)
+        }
+        jsonEmailCache[path] = (modDate, size, extracted)
+        cacheLock.unlock()
+        return extracted
     }
 
     static func detect(for item: ManagedInstance, homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser) -> InstanceAccountInfo {
         guard hasActiveCredential(for: item, homeDirectory: homeDirectory) else { return .unauthenticated }
 
-        var foundEmail = ""
-        if let data = try? Data(contentsOf: item.userDataURL.appendingPathComponent("app_storage.json")),
-           let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-            for key in ["agy.onboarding.lastLoginUsername", "jetski.onboarding.lastLoginUsername"] {
-                if let raw = (json[key] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty {
-                    foundEmail = raw
-                    break
-                }
-            }
-        }
-        if foundEmail.isEmpty && item.isOriginal,
-           let data = try? Data(contentsOf: homeDirectory.appendingPathComponent(".gemini/google_accounts.json")),
-           let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-           let active = (json["active"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
-           !active.isEmpty {
-            foundEmail = active
+        var foundEmail = cachedEmail(
+            from: item.userDataURL.appendingPathComponent("app_storage.json"),
+            keys: ["agy.onboarding.lastLoginUsername", "jetski.onboarding.lastLoginUsername"]
+        )
+        if foundEmail.isEmpty && item.isOriginal {
+            foundEmail = cachedEmail(
+                from: homeDirectory.appendingPathComponent(".gemini/google_accounts.json"),
+                keys: ["active"]
+            )
         }
         return InstanceAccountInfo(email: foundEmail.isEmpty ? "已授权独立账号" : foundEmail, isLoggedIn: true)
     }

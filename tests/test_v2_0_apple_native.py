@@ -78,22 +78,23 @@ class TestV200AppleNativeContract(unittest.TestCase):
 
     def test_2_version_info_plist_release_notes_and_build_script(self):
         plist_data = plistlib.loads((ROOT / "Info.plist").read_bytes())
-        self.assertEqual(plist_data.get("CFBundleShortVersionString"), "3.6.0")
-        self.assertEqual(plist_data.get("CFBundleVersion"), "360")
+        self.assertEqual(plist_data.get("CFBundleShortVersionString"), "3.7.0")
+        self.assertEqual(plist_data.get("CFBundleVersion"), "370")
 
         release_notes = (ROOT / "RELEASE_NOTES.md").read_text(encoding="utf-8")
         self.assertTrue(
-            release_notes.lstrip().startswith("## v3.6.0 (Build 360) — 2026-12-26"),
-            "RELEASE_NOTES.md must start with v3.6.0 (Build 360) — 2026-12-26 heading",
+            release_notes.lstrip().startswith("## v3.7.0 (Build 370) — 2026-12-26"),
+            "RELEASE_NOTES.md must start with v3.7.0 (Build 370) — 2026-12-26 heading",
         )
-        for keyword in ("parsedTailCache", "getProcessTreePids", "mmap", "2.43.1", "InstanceLogAnalyzer", "3.6.0"):
-            self.assertIn(keyword, release_notes, f"RELEASE_NOTES.md missing key v3.6.0 summary topic: {keyword}")
+        for keyword in ("diskUsageCache", "keychainCache", "tolerance: 0.6", "parsedTailCache", "2.43.1", "InstanceLogAnalyzer", "3.7.0"):
+            self.assertIn(keyword, release_notes, f"RELEASE_NOTES.md missing key v3.7.0 summary topic: {keyword}")
 
         main_view = (SOURCES / "Views/MainView.swift").read_text(encoding="utf-8")
         self.assertIn("CFBundleShortVersionString", main_view)
-        self.assertIn('?? "3.6.0"', main_view)
+        self.assertIn('?? "3.7.0"', main_view)
+        self.assertIn("tolerance: 0.6", main_view)
         for rel_path, content in read_swift_files().items():
-            self.assertNotIn('?? "3.5.0"', content, f"Stale fallback version 3.5.0 in {rel_path}")
+            self.assertNotIn('?? "3.6.0"', content, f"Stale fallback version 3.6.0 in {rel_path}")
 
         build_sh = (ROOT / "build.sh").read_text(encoding="utf-8")
         self.assertNotIn("manage_backups.py", build_sh)
@@ -269,6 +270,7 @@ class TestV200AppleNativeContract(unittest.TestCase):
         self.assertIn("enum InstanceLogAnalyzer", activity_src)
         self.assertIn("ERROR: logging before google.Init: ", activity_src)
         self.assertIn("maxTailCacheEntries", activity_src)
+        self.assertIn("diskUsageCache", activity_src)
         self.assertIn("static func pruneCaches(", activity_src)
         self.assertIn("htmlCommentRegex", activity_src)
 
@@ -286,6 +288,8 @@ class TestV200AppleNativeContract(unittest.TestCase):
         self.assertIn("SecItemCopyMatching", detector)
         self.assertIn("kSecReturnAttributes", detector)
         self.assertIn("credential-user-scope", detector)
+        self.assertIn("keychainCache", detector)
+        self.assertIn("jsonEmailCache", detector)
         self.assertNotIn("kSecReturnData", detector)
 
         store = (SOURCES / "Services/InstanceStore.swift").read_text(encoding="utf-8")

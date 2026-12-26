@@ -105,6 +105,7 @@ enum TelemetryScanner {
     private static var lastDirectoryScanTime: [URL: Date] = [:]
     private static var parsedTailCache: [URL: (modDate: Date, isRunning: Bool, cachedAt: Date, activity: InstanceActivity)] = [:]
     private static var appBundleSizeCache: [String: (modDate: Date, bytes: Int64)] = [:]
+    private static var diskUsageCache: [String: (cachedAt: Date, profileMtime: Date, userDataMtime: Date, logsMtime: Date, usage: InstanceDiskUsage)] = [:]
     private static let maxTailCacheEntries = 64
     private static let htmlCommentRegex = try? NSRegularExpression(pattern: #"<!--[\s\S]*?-->"#)
     private static let markdownTokenRegex = try? NSRegularExpression(pattern: #"[#*`>-]+"#)
@@ -120,6 +121,7 @@ enum TelemetryScanner {
         lastKnownTranscripts.removeValue(forKey: item.profileURL)
         lastDirectoryScanTime.removeValue(forKey: item.profileURL)
         appBundleSizeCache.removeValue(forKey: item.id)
+        diskUsageCache.removeValue(forKey: item.id)
         parsedTailCache = parsedTailCache.filter { !$0.key.standardizedFileURL.path.hasPrefix(prefix) }
         cacheLock.unlock()
     }
@@ -129,6 +131,7 @@ enum TelemetryScanner {
         cacheLock.lock()
         stoppedActivityCache = stoppedActivityCache.filter { validIDs.contains($0.key) }
         appBundleSizeCache = appBundleSizeCache.filter { validIDs.contains($0.key) }
+        diskUsageCache = diskUsageCache.filter { validIDs.contains($0.key) }
         lastKnownTranscripts = lastKnownTranscripts.filter { validProfiles.contains($0.key) }
         lastDirectoryScanTime = lastDirectoryScanTime.filter { validProfiles.contains($0.key) }
         parsedTailCache = parsedTailCache.filter { entry in
@@ -173,23 +176,31 @@ enum TelemetryScanner {
     }
 
     static func findTranscript(in profileURL: URL, knownConvID: String?) -> (url: URL, date: Date, convID: String)? {
-        let fm = FileManager.default
-        if let knownConvID, !knownConvID.isEmpty,
-           let dirs = try? fm.contentsOfDirectory(at: profileURL, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]) {
-            for dir in dirs {
-                let transcript = dir.appendingPathComponent("brain").appendingPathComponent(knownConvID).appendingPathComponent(".system_generated/logs/transcript.jsonl")
-                if let modDate = (try? transcript.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate {
-                    let found = (transcript, modDate, knownConvID)
-                    cacheLock.lock(); lastKnownTranscripts[profileURL] = found; cacheLock.unlock()
-                    return found
-                }
-            }
-        }
         let now = Date()
         cacheLock.lock()
         let cached = lastKnownTranscripts[profileURL]
         let lastScan = lastDirectoryScanTime[profileURL]
         cacheLock.unlock()
+
+        if let knownConvID, !knownConvID.isEmpty {
+            if let cached, cached.convID == knownConvID,
+               let modDate = (try? cached.url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate {
+                let updated = (cached.url, modDate, knownConvID)
+                cacheLock.lock(); lastKnownTranscripts[profileURL] = updated; cacheLock.unlock()
+                return updated
+            }
+            let fm = FileManager.default
+            if let dirs = try? fm.contentsOfDirectory(at: profileURL, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]) {
+                for dir in dirs {
+                    let transcript = dir.appendingPathComponent("brain").appendingPathComponent(knownConvID).appendingPathComponent(".system_generated/logs/transcript.jsonl")
+                    if let modDate = (try? transcript.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate {
+                        let found = (transcript, modDate, knownConvID)
+                        cacheLock.lock(); lastKnownTranscripts[profileURL] = found; cacheLock.unlock()
+                        return found
+                    }
+                }
+            }
+        }
         if let cached, let modDate = (try? cached.url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate {
             let recent = lastScan.map { now.timeIntervalSince($0) < 15.0 } ?? false
             if abs(modDate.timeIntervalSinceNow) < 30 || recent {
@@ -211,6 +222,20 @@ enum TelemetryScanner {
     }
 
     static func scanDiskUsage(for item: ManagedInstance) -> InstanceDiskUsage {
+        let now = Date()
+        let profileMtime = (try? item.profileURL.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
+        let userDataMtime = (try? item.userDataURL.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
+        let logsMtime = (try? item.logsURL.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
+        cacheLock.lock()
+        let cachedUsage = diskUsageCache[item.id]
+        cacheLock.unlock()
+        if let cachedUsage {
+            let age = now.timeIntervalSince(cachedUsage.cachedAt)
+            if age < 15.0 || (age < 45.0 && cachedUsage.profileMtime == profileMtime && cachedUsage.userDataMtime == userDataMtime && cachedUsage.logsMtime == logsMtime) {
+                return cachedUsage.usage
+            }
+        }
+
         let profileBytes = directoryAllocatedBytes(at: item.profileURL)
         let userDataBytes = directoryAllocatedBytes(at: item.userDataURL) + directoryAllocatedBytes(at: item.logsURL)
         let modDate = (try? item.path.appendingPathComponent("Contents/Info.plist").resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
@@ -224,7 +249,11 @@ enum TelemetryScanner {
             if computed > 0 { cacheLock.lock(); appBundleSizeCache[item.id] = (modDate, computed); cacheLock.unlock() }
             appBundleBytes = computed
         }
-        return InstanceDiskUsage(profileBytes: profileBytes, userDataBytes: userDataBytes, appBundleBytes: appBundleBytes)
+        let usage = InstanceDiskUsage(profileBytes: profileBytes, userDataBytes: userDataBytes, appBundleBytes: appBundleBytes)
+        cacheLock.lock()
+        diskUsageCache[item.id] = (now, profileMtime, userDataMtime, logsMtime, usage)
+        cacheLock.unlock()
+        return usage
     }
 
     static func scanDiskUsages(instances: [ManagedInstance]) -> [String: InstanceDiskUsage] {

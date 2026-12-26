@@ -65,7 +65,7 @@ struct MainView: View {
     @State private var consoleExpanded = true
     @State private var autoCheckUpdates = true
 
-    private var appVersion: String { Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "3.6.0" }
+    private var appVersion: String { Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "3.7.0" }
     private var palette: TahoePalette {
         appearance.resolvePalette(systemScheme: systemScheme)
     }
@@ -174,7 +174,7 @@ struct MainView: View {
         .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didHideApplicationNotification)) { store.handleWorkspaceNotification($0) }
         .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didUnhideApplicationNotification)) { store.handleWorkspaceNotification($0) }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in store.checkMainInstanceChangedIfNeeded() }
-        .onReceive(Timer.publish(every: 2.5, on: .main, in: .common).autoconnect()) { _ in store.periodicTick() }
+        .onReceive(Timer.publish(every: 2.5, tolerance: 0.6, on: .main, in: .common).autoconnect()) { _ in store.periodicTick() }
         .sheet(isPresented: $showCreateSheet) {
             CreateInstanceSheet(store: store, palette: palette)
                 .preferredColorScheme(appearance.appTheme.colorScheme)

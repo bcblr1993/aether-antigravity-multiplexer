@@ -506,15 +506,16 @@ final class InstanceStore: ObservableObject {
     }
 
     func ensureCloneLocalNetworkIsolation(for items: [ManagedInstance]) {
-        for item in items where !item.isOriginal && !localNetworkVerifiedBundles.contains(item.bundleID) {
-            guard let info = NSDictionary(contentsOf: item.path.appendingPathComponent("Contents/Info.plist")) else { continue }
-            localNetworkVerifiedBundles.insert(item.bundleID)
-            if info["NSLocalNetworkUsageDescription"] == nil,
-               let script = Bundle.main.url(forResource: "create_instance", withExtension: "py") {
-                let appPath = item.path.path
-                Task.detached(priority: .utility) {
+        let unverified = items.filter { !$0.isOriginal && !localNetworkVerifiedBundles.contains($0.bundleID) }
+        guard !unverified.isEmpty else { return }
+        for item in unverified { localNetworkVerifiedBundles.insert(item.bundleID) }
+        let script = Bundle.main.url(forResource: "create_instance", withExtension: "py")
+        Task.detached(priority: .utility) {
+            for item in unverified {
+                guard let info = NSDictionary(contentsOf: item.path.appendingPathComponent("Contents/Info.plist")) else { continue }
+                if info["NSLocalNetworkUsageDescription"] == nil, let script {
                     let proc = Process(); proc.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
-                    proc.arguments = [script.path, "--repair-local-network", appPath]
+                    proc.arguments = [script.path, "--repair-local-network", item.path.path]
                     proc.standardOutput = FileHandle.nullDevice; proc.standardError = FileHandle.nullDevice
                     try? proc.run(); proc.waitUntilExit()
                 }
@@ -587,7 +588,7 @@ final class InstanceStore: ObservableObject {
 
         withAnimation(.spring(response: 0.3, dampingFraction: 0.84)) {
             instances = sorted
-            accounts = AccountDetector.detectAll(for: sorted)
+            accounts = accounts.filter { validIDs.contains($0.key) }
             if let source = sorted.first(where: { $0.isOriginal }) {
                 sourceVersion = source.version
                 let plistURL = source.path.appendingPathComponent("Contents/Info.plist")
@@ -600,6 +601,14 @@ final class InstanceStore: ObservableObject {
                 sourceCompatibilityDetail = ""
                 detectedBypassOffset = nil
                 compatibility = "需要官方原版"
+            }
+        }
+        let accountSnapshot = sorted
+        Task.detached(priority: .utility) {
+            let detected = AccountDetector.detectAll(for: accountSnapshot)
+            await MainActor.run { [weak self] in
+                guard let self, self.accounts != detected else { return }
+                self.accounts = detected
             }
         }
         refreshTelemetry(force: true)
@@ -733,7 +742,11 @@ final class InstanceStore: ObservableObject {
     nonisolated private static func fetchCDPMetadata(for items: [ManagedInstance], frontmostBundleID: String?, telemetryTick: Int) async -> (urls: [String: String], workspaces: [String: String]) {
         var urls: [String: String] = [:], workspaces: [String: String] = [:]
         let collected = await withTaskGroup(of: (String, String?, String?)?.self) { group in
-            for item in items where item.running && (frontmostBundleID == item.bundleID || telemetryTick % 3 == 0) {
+            for item in items where item.running {
+                let shouldPollCDP = frontmostBundleID == item.bundleID
+                    || (!item.isHidden && telemetryTick % 3 == 0)
+                    || (item.isHidden && (telemetryTick == 1 || telemetryTick % 12 == 0))
+                guard shouldPollCDP else { continue }
                 let portFile = item.userDataURL.appendingPathComponent("DevToolsActivePort")
                 guard let content = try? String(contentsOf: portFile, encoding: .utf8),
                       let port = content.components(separatedBy: .newlines).first.flatMap({ Int($0.trimmingCharacters(in: .whitespacesAndNewlines)) }),

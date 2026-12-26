@@ -1,3 +1,10 @@
+## v3.7.0 (Build 370) — 2026-12-26
+
+### 性能优化、主线程异步卸载与低唤醒轮询
+- **账号与磁盘占用 `mtime` / TTL 缓存**：`AccountDetector` 新增 `app_storage.json` / `google_accounts.json` 修改时间指纹缓存（`jsonEmailCache`）与 `30s` 钥匙串属性 TTL 缓存（`keychainCache`），避免高频 `JSONSerialization` 与 `securityd` IPC；`TelemetryScanner.scanDiskUsage` 引入顶层目录 `mtime` + TTL 缓存（`diskUsageCache`），消除短时间连续刷新时的万级文件重复遍历。
+- **O(1) 活跃会话定位与分级 CDP 轮询**：`findTranscript` 在已知 `knownConvID` 时优先对 `lastKnownTranscripts` 执行单次 `stat()` 命中，无需每轮枚举工作区目录；对已收起后台实例将本地 CDP `/json/list` 轮询频率降至 `30s` 一轮，减少 `75%` 后台 Electron 套接字唤醒。
+- **主线程零阻塞刷新与定时器合并**：将 `AccountDetector.detectAll` 与分身本地网络描述校验移出 `@MainActor` 动画事务至后台队列，并为周期采样定时器配置 `tolerance: 0.6` 以启用 macOS XNU Timer Coalescing 节能合并。
+
 ## v3.6.0 (Build 360) — 2026-12-26
 
 ### 内存深度优化与有界缓存治理
