@@ -29,9 +29,12 @@ struct InstanceSidebarView: View {
     }
 
     private var statusSummary: String {
-        if store.runningCount == 0 { return "全部待机" }
-        if activeTaskCount > 0 { return "\(store.runningCount) 运行中 · \(activeTaskCount) 任务" }
-        return "\(store.runningCount) 运行中"
+        if store.runningCount == 0 {
+            return store.totalFleetDataBytes > 0 ? "全部待机 · \(store.totalFleetDataLabel)" : "全部待机"
+        }
+        let memSuffix = store.totalRunningRssBytes > 0 ? " · \(store.totalRunningMemoryLabel)" : ""
+        if activeTaskCount > 0 { return "\(store.runningCount) 运行 · \(activeTaskCount) 任务\(memSuffix)" }
+        return "\(store.runningCount) 运行中\(memSuffix)"
     }
 
     var body: some View {
@@ -111,9 +114,9 @@ struct InstanceSidebarView: View {
                             animationStyle: appearance.animationStyle
                         )
                         Text(statusSummary)
-                            .font(.system(size: 11, weight: .medium))
+                            .font(.system(size: 11, weight: .medium)).monospacedDigit()
                             .foregroundStyle(palette.secondaryText)
-                            .lineLimit(1)
+                            .lineLimit(1).minimumScaleFactor(0.85)
                     }
                 }
                 Spacer()
@@ -127,6 +130,7 @@ struct InstanceSidebarView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(AetherPressableButtonStyle())
+        .help("运行实例常驻内存总计 \(store.totalRunningMemoryLabel) · 全实例数据与缓存总计 \(store.totalFleetDataLabel)")
         .onHover { isBrandHovered = $0 }
         .padding(.horizontal, AetherVisual.s1)
         .padding(.top, AetherVisual.s2)

@@ -260,10 +260,15 @@ enum TelemetryScanner {
         Dictionary(uniqueKeysWithValues: instances.map { ($0.id, scanDiskUsage(for: $0)) })
     }
 
-    private static func directoryAllocatedBytes(at url: URL) -> Int64 {
+    static func allocatedBytes(at url: URL) -> Int64 {
         let fm = FileManager.default
-        guard fm.fileExists(atPath: url.path) else { return 0 }
+        var isDir: ObjCBool = false
+        guard fm.fileExists(atPath: url.path, isDirectory: &isDir) else { return 0 }
         let keys: Set<URLResourceKey> = [.isRegularFileKey, .totalFileAllocatedSizeKey, .fileAllocatedSizeKey]
+        if !isDir.boolValue {
+            let values = try? url.resourceValues(forKeys: keys)
+            return Int64(values?.totalFileAllocatedSize ?? values?.fileAllocatedSize ?? 0)
+        }
         guard let enumerator = fm.enumerator(at: url, includingPropertiesForKeys: Array(keys), options: []) else { return 0 }
         var total: Int64 = 0
         for case let fileURL as URL in enumerator {
@@ -272,6 +277,10 @@ enum TelemetryScanner {
             }
         }
         return total
+    }
+
+    private static func directoryAllocatedBytes(at url: URL) -> Int64 {
+        allocatedBytes(at: url)
     }
 
     private static func latestTranscript(in profileURL: URL) -> (url: URL, date: Date, convID: String)? {
@@ -624,5 +633,88 @@ enum InstanceLogAnalyzer {
         if net > 0 { out.append(InstanceLogAnomaly(title: "本地代理或远控连接波动", detail: "检测到临时端口连接拒绝、超时或 Mesh DataChannel 重置记录。", count: net, isError: false)) }
         if webview > 0 { out.append(InstanceLogAnomaly(title: "内置浏览器 Guest 视图回收提示", detail: "内置预览标签页关闭后残留清理回调，不影响主会话稳定性。", count: webview, isError: false)) }
         return out
+    }
+}
+
+struct StorageHygieneItem: Identifiable, Equatable, Sendable {
+    var id: String { url.standardizedFileURL.path }
+    let title: String
+    let category: String
+    let url: URL
+    let bytes: Int64
+    var formattedSize: String { InstanceDiskUsage.formatBytes(bytes) }
+    var displayPath: String {
+        let home = FileManager.default.homeDirectoryForCurrentUser.standardizedFileURL.path
+        let raw = url.standardizedFileURL.path
+        return raw.hasPrefix(home + "/") ? "~" + String(raw.dropFirst(home.count)) : raw
+    }
+}
+
+/// Read-only inspector and confirmation-gated cleaner for historical upgrade backups, obsolete legacy state, and uninstalled clone orphan logs.
+enum StorageHygieneScanner {
+    static func scan(
+        installedInstances: [ManagedInstance],
+        homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser
+    ) -> [StorageHygieneItem] {
+        let fm = FileManager.default
+        let appSupportMux = homeDirectory.appendingPathComponent("Library/Application Support/Antigravity Multiplexer")
+        let backupsDir = appSupportMux.appendingPathComponent("Backups")
+        var items: [StorageHygieneItem] = []
+
+        if let entries = try? fm.contentsOfDirectory(at: backupsDir, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]) {
+            for entry in entries.sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) {
+                let bytes = TelemetryScanner.allocatedBytes(at: entry)
+                items.append(StorageHygieneItem(title: entry.lastPathComponent, category: "历史升级备份", url: entry, bytes: bytes))
+            }
+        }
+
+        let legacyHistory = appSupportMux.appendingPathComponent("task_history.json")
+        if fm.fileExists(atPath: legacyHistory.path) {
+            items.append(StorageHygieneItem(title: "task_history.json", category: "旧版状态残留", url: legacyHistory, bytes: TelemetryScanner.allocatedBytes(at: legacyHistory)))
+        }
+
+        let rollbackDir = appSupportMux.appendingPathComponent("ManagerRollback")
+        var isRollbackDir: ObjCBool = false
+        if fm.fileExists(atPath: rollbackDir.path, isDirectory: &isRollbackDir), isRollbackDir.boolValue,
+           let contents = try? fm.contentsOfDirectory(atPath: rollbackDir.path), contents.isEmpty {
+            items.append(StorageHygieneItem(title: "ManagerRollback (空目录)", category: "旧版状态残留", url: rollbackDir, bytes: 0))
+        }
+
+        let installedNames = Set(installedInstances.map(\.name))
+        let appRoots = [URL(fileURLWithPath: "/Applications"), homeDirectory.appendingPathComponent("Applications")]
+        let logsRoot = homeDirectory.appendingPathComponent("Library/Logs")
+        let appSupportRoot = homeDirectory.appendingPathComponent("Library/Application Support")
+        if let logDirs = try? fm.contentsOfDirectory(at: logsRoot, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]) {
+            for dir in logDirs.sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) {
+                let name = dir.lastPathComponent
+                guard name.hasPrefix("Antigravity "), name != "Antigravity Multiplexer", !installedNames.contains(name) else { continue }
+                let appExists = appRoots.contains { fm.fileExists(atPath: $0.appendingPathComponent("\(name).app").path) }
+                let userDataExists = fm.fileExists(atPath: appSupportRoot.appendingPathComponent(name).path)
+                guard !appExists && !userDataExists else { continue }
+                items.append(StorageHygieneItem(title: name, category: "已卸载分身孤儿日志", url: dir, bytes: TelemetryScanner.allocatedBytes(at: dir)))
+            }
+        }
+        return items
+    }
+
+    static func removeConfirmedItems(
+        _ items: [StorageHygieneItem],
+        homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser
+    ) -> (removedCount: Int, freedBytes: Int64) {
+        let fm = FileManager.default
+        let muxPrefix = homeDirectory.appendingPathComponent("Library/Application Support/Antigravity Multiplexer").standardizedFileURL.path + "/"
+        let logsPrefix = homeDirectory.appendingPathComponent("Library/Logs/Antigravity ").standardizedFileURL.path
+        var removed = 0
+        var freed: Int64 = 0
+        for item in items {
+            let path = item.url.standardizedFileURL.path
+            let allowed = path.hasPrefix(muxPrefix) || (path.hasPrefix(logsPrefix) && path != homeDirectory.appendingPathComponent("Library/Logs/Antigravity Multiplexer").standardizedFileURL.path)
+            guard allowed, fm.fileExists(atPath: path) else { continue }
+            if (try? fm.removeItem(atPath: path)) != nil {
+                removed += 1
+                freed += item.bytes
+            }
+        }
+        return (removed, freed)
     }
 }

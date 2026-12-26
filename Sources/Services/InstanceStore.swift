@@ -159,6 +159,14 @@ final class InstanceStore: ObservableObject {
     var visibleWindowCount: Int { instances.filter { $0.running && !$0.isHidden }.count }
     var activeTaskCount: Int { instances.filter { $0.running && (activities[$0.id]?.state.isActiveTask ?? false) }.count }
     var loggedInCount: Int { instances.filter { accounts[$0.id]?.isLoggedIn == true }.count }
+    var totalRunningRssBytes: Int64 {
+        instances.reduce(0) { sum, item in sum + (item.running ? (resourceMetrics[item.id]?.rssBytes ?? 0) : 0) }
+    }
+    var totalFleetDataBytes: Int64 {
+        instances.reduce(0) { sum, item in sum + (diskUsages[item.id]?.totalDataBytes ?? 0) }
+    }
+    var totalRunningMemoryLabel: String { InstanceDiskUsage.formatBytes(totalRunningRssBytes) }
+    var totalFleetDataLabel: String { InstanceDiskUsage.formatBytes(totalFleetDataBytes) }
 
     var duplicateAccountCounts: [String: Int] {
         var counts: [String: Int] = [:]

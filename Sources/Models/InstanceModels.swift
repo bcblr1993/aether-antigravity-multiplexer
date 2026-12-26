@@ -6,11 +6,7 @@ enum AppTheme: String, CaseIterable, Identifiable {
     case system, light, dark
     var id: String { rawValue }
     var title: String {
-        switch self {
-        case .system: return "跟随系统"
-        case .light: return "浅色"
-        case .dark: return "深色"
-        }
+        switch self { case .system: return "跟随系统"; case .light: return "浅色"; case .dark: return "深色" }
     }
     var subtitle: String {
         switch self {
@@ -20,18 +16,10 @@ enum AppTheme: String, CaseIterable, Identifiable {
         }
     }
     var symbol: String {
-        switch self {
-        case .system: return "desktopcomputer"
-        case .light: return "sun.max"
-        case .dark: return "moon"
-        }
+        switch self { case .system: return "desktopcomputer"; case .light: return "sun.max"; case .dark: return "moon" }
     }
     var colorScheme: ColorScheme? {
-        switch self {
-        case .system: return nil
-        case .light: return .light
-        case .dark: return .dark
-        }
+        switch self { case .system: return nil; case .light: return .light; case .dark: return .dark }
     }
 }
 
@@ -108,56 +96,26 @@ struct AetherSRGB: Equatable, Sendable {
 }
 
 enum AppColorStudyPhase: String, CaseIterable, Identifiable, Sendable {
-    case obsidian
-    case pigment
-    case silk
-
+    case obsidian, pigment, silk
     var id: Self { self }
-
     var presetPosition: Double {
-        switch self {
-        case .obsidian: return 0.15
-        case .pigment: return 0.50
-        case .silk: return 0.82
-        }
+        switch self { case .obsidian: return 0.15; case .pigment: return 0.50; case .silk: return 0.82 }
     }
-
     var title: String {
-        switch self {
-        case .obsidian: return "黑曜深矿"
-        case .pigment: return "核心本色"
-        case .silk: return "丝绸光晕"
-        }
+        switch self { case .obsidian: return "黑曜深矿"; case .pigment: return "核心本色"; case .silk: return "丝绸光晕" }
     }
-
     var detail: String {
-        switch self {
-        case .obsidian: return "深邃矿物基底"
-        case .pigment: return "饱满主色阶"
-        case .silk: return "通透竖纹微光"
-        }
+        switch self { case .obsidian: return "深邃矿物基底"; case .pigment: return "饱满主色阶"; case .silk: return "通透竖纹微光" }
     }
-
     static func phase(for position: Double) -> AppColorStudyPhase {
         let p = min(max(position, 0.0), 1.0)
-        if p < 0.32 { return .obsidian }
-        if p < 0.68 { return .pigment }
-        return .silk
+        return p < 0.32 ? .obsidian : (p < 0.68 ? .pigment : .silk)
     }
 }
 
 enum AppColorStudy: String, CaseIterable, Identifiable, Sendable {
-    case classic
-    case cashmereSand
-    case velvetBordeaux
-    case nordicFjord
-    case smokedIris
-    case amberDusk
-    case champagneSlate
-    case venetianClay
-    case silverNoir
-    case obsidianPine
-    case kyotoMatcha
+    case classic, cashmereSand, velvetBordeaux, nordicFjord, smokedIris, amberDusk
+    case champagneSlate, venetianClay, silverNoir, obsidianPine, kyotoMatcha
 
     static let defaultStyle: AppColorStudy = .classic
     static let spectrumStudies: [AppColorStudy] = [
@@ -168,117 +126,32 @@ enum AppColorStudy: String, CaseIterable, Identifiable, Sendable {
     var id: String { rawValue }
     var isSpectrumTheme: Bool { self != .classic }
 
-    var studyNumber: String {
+    private var metadata: (num: String, lead: String, accent: String, title: String, subtitle: String, t1: UInt32, t2: UInt32, t3: UInt32, t4: UInt32) {
         switch self {
-        case .classic: return "00"
-        case .cashmereSand: return "01"
-        case .velvetBordeaux: return "02"
-        case .nordicFjord: return "03"
-        case .smokedIris: return "04"
-        case .amberDusk: return "05"
-        case .champagneSlate: return "06"
-        case .venetianClay: return "07"
-        case .silverNoir: return "08"
-        case .obsidianPine: return "09"
-        case .kyotoMatcha: return "10"
+        case .classic: return ("00", "Pure", "Monochrome", "纯净默认", "纯净画廊白与黑曜暗色，无额外环境色染", 0xFFFFFF, 0xEFEFF4, 0x2C2C32, 0x101013)
+        case .cashmereSand: return ("01", "Cashmere", "Sand", "羊绒暖砂", "未漂白羊绒与温润石灰华砂石", 0xF6F1E9, 0xDFD1BF, 0x9D8C7A, 0x2F2721)
+        case .velvetBordeaux: return ("02", "Velvet", "Bordeaux", "丝绒波尔多", "陈酿波尔多丝绒与淡玫瑰薄雾", 0xF6ECEE, 0xD5A7B1, 0x7E3546, 0x2A0E16)
+        case .nordicFjord: return ("03", "Nordic", "Fjord", "北欧峡湾", "冰川石板水域与清冽峡湾冷雾", 0xEDF3F7, 0xA3BED0, 0x3A617E, 0x0F1F2E)
+        case .smokedIris: return ("04", "Smoked", "Iris", "烟熏鸢尾", "暮色烟熏鸢尾丝绸与炭李暗影", 0xF2EEF6, 0xC8BCD6, 0x6D5B7E, 0x22192B)
+        case .amberDusk: return ("05", "Amber", "Dusk", "琥珀暮色", "温润树脂琥珀与黄昏羊皮纸", 0xFAF2E2, 0xE4BE82, 0xA66332, 0x2C170C)
+        case .champagneSlate: return ("06", "Champagne", "Slate", "香槟石板", "拉丝香槟钛金与暖调石灰岩", 0xF9F5EB, 0xE2D4B7, 0x8B8780, 0x242321)
+        case .venetianClay: return ("07", "Venetian", "Clay", "威尼斯陶土", "日光焙烧陶土灰泥与亚麻薄雾", 0xF8ECE4, 0xDFB39E, 0xA85848, 0x3B1E1B)
+        case .silverNoir: return ("08", "Silver", "Noir", "银灰玄墨", "烟熏矿物石板与画廊银灰雾气", 0xF5F5F3, 0xC4C5C1, 0x5A5C60, 0x131416)
+        case .obsidianPine: return ("09", "Obsidian", "Pine", "黑曜松针", "暗夜高山松针与青瓷山雾", 0xE8EFEA, 0x8FA89B, 0x1E4D45, 0x0B1F1C)
+        case .kyotoMatcha: return ("10", "Kyoto", "Matcha", "京都抹茶", "石磨宇治抹茶与暖调和纸", 0xF5F3E8, 0xC9CFAF, 0x68734A, 0x252A18)
         }
     }
 
-    var englishLead: String {
-        switch self {
-        case .classic: return "Pure"
-        case .cashmereSand: return "Cashmere"
-        case .velvetBordeaux: return "Velvet"
-        case .nordicFjord: return "Nordic"
-        case .smokedIris: return "Smoked"
-        case .amberDusk: return "Amber"
-        case .champagneSlate: return "Champagne"
-        case .venetianClay: return "Venetian"
-        case .silverNoir: return "Silver"
-        case .obsidianPine: return "Obsidian"
-        case .kyotoMatcha: return "Kyoto"
-        }
-    }
-
-    var englishAccent: String {
-        switch self {
-        case .classic: return "Monochrome"
-        case .cashmereSand: return "Sand"
-        case .velvetBordeaux: return "Bordeaux"
-        case .nordicFjord: return "Fjord"
-        case .smokedIris: return "Iris"
-        case .amberDusk: return "Dusk"
-        case .champagneSlate: return "Slate"
-        case .venetianClay: return "Clay"
-        case .silverNoir: return "Noir"
-        case .obsidianPine: return "Pine"
-        case .kyotoMatcha: return "Matcha"
-        }
-    }
-
-    var title: String {
-        switch self {
-        case .classic: return "纯净默认"
-        case .cashmereSand: return "羊绒暖砂"
-        case .velvetBordeaux: return "丝绒波尔多"
-        case .nordicFjord: return "北欧峡湾"
-        case .smokedIris: return "烟熏鸢尾"
-        case .amberDusk: return "琥珀暮色"
-        case .champagneSlate: return "香槟石板"
-        case .venetianClay: return "威尼斯陶土"
-        case .silverNoir: return "银灰玄墨"
-        case .obsidianPine: return "黑曜松针"
-        case .kyotoMatcha: return "京都抹茶"
-        }
-    }
-
-    var subtitle: String {
-        switch self {
-        case .classic: return "纯净画廊白与黑曜暗色，无额外环境色染"
-        case .cashmereSand: return "未漂白羊绒与温润石灰华砂石"
-        case .velvetBordeaux: return "陈酿波尔多丝绒与淡玫瑰薄雾"
-        case .nordicFjord: return "冰川石板水域与清冽峡湾冷雾"
-        case .smokedIris: return "暮色烟熏鸢尾丝绸与炭李暗影"
-        case .amberDusk: return "温润树脂琥珀与黄昏羊皮纸"
-        case .champagneSlate: return "拉丝香槟钛金与暖调石灰岩"
-        case .venetianClay: return "日光焙烧陶土灰泥与亚麻薄雾"
-        case .silverNoir: return "烟熏矿物石板与画廊银灰雾气"
-        case .obsidianPine: return "暗夜高山松针与青瓷山雾"
-        case .kyotoMatcha: return "石磨宇治抹茶与暖调和纸"
-        }
-    }
-
+    var studyNumber: String { metadata.num }
+    var englishLead: String { metadata.lead }
+    var englishAccent: String { metadata.accent }
+    var title: String { metadata.title }
+    var subtitle: String { metadata.subtitle }
     var tiers: (t1: AetherSRGB, t2: AetherSRGB, t3: AetherSRGB, t4: AetherSRGB) {
-        switch self {
-        case .classic:
-            return (AetherSRGB(hex: 0xFFFFFF), AetherSRGB(hex: 0xEFEFF4), AetherSRGB(hex: 0x2C2C32), AetherSRGB(hex: 0x101013))
-        case .cashmereSand:
-            return (AetherSRGB(hex: 0xF6F1E9), AetherSRGB(hex: 0xDFD1BF), AetherSRGB(hex: 0x9D8C7A), AetherSRGB(hex: 0x2F2721))
-        case .velvetBordeaux:
-            return (AetherSRGB(hex: 0xF6ECEE), AetherSRGB(hex: 0xD5A7B1), AetherSRGB(hex: 0x7E3546), AetherSRGB(hex: 0x2A0E16))
-        case .nordicFjord:
-            return (AetherSRGB(hex: 0xEDF3F7), AetherSRGB(hex: 0xA3BED0), AetherSRGB(hex: 0x3A617E), AetherSRGB(hex: 0x0F1F2E))
-        case .smokedIris:
-            return (AetherSRGB(hex: 0xF2EEF6), AetherSRGB(hex: 0xC8BCD6), AetherSRGB(hex: 0x6D5B7E), AetherSRGB(hex: 0x22192B))
-        case .amberDusk:
-            return (AetherSRGB(hex: 0xFAF2E2), AetherSRGB(hex: 0xE4BE82), AetherSRGB(hex: 0xA66332), AetherSRGB(hex: 0x2C170C))
-        case .champagneSlate:
-            return (AetherSRGB(hex: 0xF9F5EB), AetherSRGB(hex: 0xE2D4B7), AetherSRGB(hex: 0x8B8780), AetherSRGB(hex: 0x242321))
-        case .venetianClay:
-            return (AetherSRGB(hex: 0xF8ECE4), AetherSRGB(hex: 0xDFB39E), AetherSRGB(hex: 0xA85848), AetherSRGB(hex: 0x3B1E1B))
-        case .silverNoir:
-            return (AetherSRGB(hex: 0xF5F5F3), AetherSRGB(hex: 0xC4C5C1), AetherSRGB(hex: 0x5A5C60), AetherSRGB(hex: 0x131416))
-        case .obsidianPine:
-            return (AetherSRGB(hex: 0xE8EFEA), AetherSRGB(hex: 0x8FA89B), AetherSRGB(hex: 0x1E4D45), AetherSRGB(hex: 0x0B1F1C))
-        case .kyotoMatcha:
-            return (AetherSRGB(hex: 0xF5F3E8), AetherSRGB(hex: 0xC9CFAF), AetherSRGB(hex: 0x68734A), AetherSRGB(hex: 0x252A18))
-        }
+        let m = metadata
+        return (AetherSRGB(hex: m.t1), AetherSRGB(hex: m.t2), AetherSRGB(hex: m.t3), AetherSRGB(hex: m.t4))
     }
-
-    var tierList: [AetherSRGB] {
-        let t = tiers
-        return [t.t1, t.t2, t.t3, t.t4]
-    }
+    var tierList: [AetherSRGB] { let t = tiers; return [t.t1, t.t2, t.t3, t.t4] }
 }
 
 struct AetherColorStudySnapshot: Equatable, Sendable {
@@ -578,19 +451,6 @@ enum SidebarDestination: Hashable {
     case all, running, activeTasks, unauthenticated, upgradable
     case account(String)
     case unauthenticatedAccounts
-}
-
-enum InstanceFilter: String, CaseIterable, Identifiable {
-    case all, running, unauthenticated, upgradable
-    var id: String { rawValue }
-    var title: String {
-        switch self {
-        case .all: return "全部"
-        case .running: return "运行中"
-        case .unauthenticated: return "未登录"
-        case .upgradable: return "可升级"
-        }
-    }
 }
 
 enum TaskRunState: Equatable, Sendable {

@@ -309,6 +309,10 @@ struct PreferencesSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showDiagnosticDetails = false
+    @State private var hygieneItems: [StorageHygieneItem] = []
+    @State private var isScanningHygiene = false
+    @State private var showHygieneConfirm = false
+    @State private var lastHygieneNotice = ""
 
     private var activePercent: Int { Int((appearance.colorStudyPosition * 100.0).rounded()) }
     private var transparencyPercent: Int { Int((appearance.windowTransparency * 100.0).rounded()) }
@@ -552,9 +556,105 @@ struct PreferencesSheet: View {
                             }.padding(.horizontal, 16).padding(.vertical, 10)
                         }
                     }
+
+                    // 5. Storage Hygiene & Orphan Inspector
+                    storageHygieneCard
                 }.padding(18)
             }.frame(maxHeight: 580)
-        }.frame(width: 560).background(palette.windowBackground).tint(palette.accentPrimary)
+        }
+        .frame(width: 560).background(palette.windowBackground).tint(palette.accentPrimary)
+        .onAppear { reloadStorageHygiene() }
+        .alert("确认清理历史备份与孤儿日志残留？", isPresented: $showHygieneConfirm) {
+            Button("取消", role: .cancel) {}
+            Button("确认清理 (\(InstanceDiskUsage.formatBytes(reclaimableHygieneBytes)))", role: .destructive) {
+                executeStorageHygieneCleanup()
+            }
+        } message: {
+            Text("将清理以下 \(hygieneItems.count) 项与当前已安装实例无关的历史备份或孤儿残留（不会触碰任何现有实例代码、账号或工作区）：\n" + hygieneItems.prefix(6).map(\.displayPath).joined(separator: "\n"))
+        }
+    }
+
+    private var reclaimableHygieneBytes: Int64 {
+        hygieneItems.reduce(0) { $0 + $1.bytes }
+    }
+
+    private var storageHygieneCard: some View {
+        GroupedInsetCard(palette: palette) {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 8) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("存储巡检与残留清理").font(.system(size: 13, weight: .semibold)).foregroundStyle(palette.primaryText)
+                        Text("全实例数据占用 \(store.totalFleetDataLabel) · 可清理残留 \(InstanceDiskUsage.formatBytes(reclaimableHygieneBytes))")
+                            .font(.system(size: 11.5)).monospacedDigit().foregroundStyle(palette.secondaryText)
+                    }
+                    Spacer()
+                    Button(isScanningHygiene ? "扫描中…" : "重新扫描") { reloadStorageHygiene() }
+                        .buttonStyle(AppleButtonStyle(palette: palette, tone: .secondary, compact: true))
+                        .disabled(isScanningHygiene)
+                    if !hygieneItems.isEmpty {
+                        Button("清理残留…") { showHygieneConfirm = true }
+                            .buttonStyle(AppleButtonStyle(palette: palette, tone: .primary, compact: true))
+                            .disabled(isScanningHygiene || store.busy)
+                    }
+                }
+                if !lastHygieneNotice.isEmpty {
+                    Text(lastHygieneNotice).font(.system(size: 11.5, weight: .medium)).monospacedDigit().foregroundStyle(palette.sysGreen)
+                }
+                if hygieneItems.isEmpty && !isScanningHygiene {
+                    Text("未检测到历史升级备份、旧版状态残留或已卸载分身的孤儿日志目录。")
+                        .font(.system(size: 11.5)).foregroundStyle(palette.tertiaryText)
+                } else {
+                    ForEach(hygieneItems) { entry in
+                        AetherInstrumentHairline(color: palette.hairline)
+                        HStack(spacing: 8) {
+                            VStack(alignment: .leading, spacing: 1.5) {
+                                HStack(spacing: 6) {
+                                    Text(entry.title).font(.system(size: 12, weight: .medium)).foregroundStyle(palette.primaryText).lineLimit(1)
+                                    Text(entry.category).font(.system(size: 9.5, weight: .semibold)).foregroundStyle(palette.secondaryText)
+                                        .padding(.horizontal, 5).frame(height: 16)
+                                        .background(palette.instrumentChipTrack, in: RoundedRectangle(cornerRadius: AetherVisual.badgeRadius, style: .continuous))
+                                }
+                                Text(entry.displayPath).font(.system(size: 10.5, design: .monospaced)).foregroundStyle(palette.tertiaryText)
+                                    .lineLimit(1).truncationMode(.middle).help(entry.url.path)
+                            }
+                            Spacer(minLength: 6)
+                            Text(entry.formattedSize).font(.system(size: 11, weight: .medium, design: .monospaced)).monospacedDigit()
+                                .foregroundStyle(palette.secondaryText)
+                            Button("访达") { NSWorkspace.shared.activateFileViewerSelecting([entry.url]) }
+                                .buttonStyle(AppleButtonStyle(palette: palette, tone: .subtle, compact: true))
+                        }
+                    }
+                }
+            }
+            .padding(16)
+        }
+    }
+
+    private func reloadStorageHygiene() {
+        guard !isScanningHygiene else { return }
+        isScanningHygiene = true
+        let snapshot = store.instances
+        Task.detached(priority: .utility) {
+            let scanned = StorageHygieneScanner.scan(installedInstances: snapshot)
+            await MainActor.run {
+                hygieneItems = scanned
+                isScanningHygiene = false
+            }
+        }
+    }
+
+    private func executeStorageHygieneCleanup() {
+        let targets = hygieneItems
+        isScanningHygiene = true
+        Task.detached(priority: .userInitiated) {
+            let result = StorageHygieneScanner.removeConfirmedItems(targets)
+            let refreshed = StorageHygieneScanner.scan(installedInstances: await MainActor.run { store.instances })
+            await MainActor.run {
+                hygieneItems = refreshed
+                isScanningHygiene = false
+                lastHygieneNotice = "已清理 \(result.removedCount) 项残留，释放 \(InstanceDiskUsage.formatBytes(result.freedBytes))"
+            }
+        }
     }
 
     private var classicDefaultRow: some View {

@@ -78,24 +78,24 @@ class TestV200AppleNativeContract(unittest.TestCase):
 
     def test_2_version_info_plist_release_notes_and_build_script(self):
         plist_data = plistlib.loads((ROOT / "Info.plist").read_bytes())
-        self.assertEqual(plist_data.get("CFBundleShortVersionString"), "3.9.0")
-        self.assertEqual(plist_data.get("CFBundleVersion"), "390")
+        self.assertEqual(plist_data.get("CFBundleShortVersionString"), "4.0.0")
+        self.assertEqual(plist_data.get("CFBundleVersion"), "400")
 
         release_notes = (ROOT / "RELEASE_NOTES.md").read_text(encoding="utf-8")
         self.assertTrue(
-            release_notes.lstrip().startswith("## v3.9.0 (Build 390) — 2026-12-26"),
-            "RELEASE_NOTES.md must start with v3.9.0 (Build 390) — 2026-12-26 heading",
+            release_notes.lstrip().startswith("## v4.0.0 (Build 400) — 2026-12-26"),
+            "RELEASE_NOTES.md must start with v4.0.0 (Build 400) — 2026-12-26 heading",
         )
-        for keyword in ("InstanceQuickContextMenu", "accessibilityReduceMotion", "projectHiddenState", "diskUsageCache", "2.43.1", "InstanceLogAnalyzer", "3.9.0"):
-            self.assertIn(keyword, release_notes, f"RELEASE_NOTES.md missing key v3.9.0 summary topic: {keyword}")
+        for keyword in ("StorageHygieneScanner", "totalRunningRssBytes", "InstanceQuickContextMenu", "projectHiddenState", "diskUsageCache", "2.43.1", "InstanceLogAnalyzer", "4.0.0"):
+            self.assertIn(keyword, release_notes, f"RELEASE_NOTES.md missing key v4.0.0 summary topic: {keyword}")
 
         main_view = (SOURCES / "Views/MainView.swift").read_text(encoding="utf-8")
         self.assertIn("CFBundleShortVersionString", main_view)
-        self.assertIn('?? "3.9.0"', main_view)
+        self.assertIn('?? "4.0.0"', main_view)
         self.assertIn("tolerance: 0.6", main_view)
         self.assertIn("selectAdjacentInstance", main_view)
         for rel_path, content in read_swift_files().items():
-            self.assertNotIn('?? "3.8.0"', content, f"Stale fallback version 3.8.0 in {rel_path}")
+            self.assertNotIn('?? "3.9.0"', content, f"Stale fallback version 3.9.0 in {rel_path}")
 
         build_sh = (ROOT / "build.sh").read_text(encoding="utf-8")
         self.assertNotIn("manage_backups.py", build_sh)
@@ -266,10 +266,11 @@ class TestV200AppleNativeContract(unittest.TestCase):
         self.assertIn("optionKey", hotkeys)
 
         sheets = (SOURCES / "Views/ConfirmationSheets.swift").read_text(encoding="utf-8")
-        for sheet_name in ("CreateInstanceSheet", "FastUpgradeSheet", "DangerConfirmationSheet", "PreferencesSheet", "LogInspectorSheet"):
+        for sheet_name in ("CreateInstanceSheet", "FastUpgradeSheet", "DangerConfirmationSheet", "PreferencesSheet", "LogInspectorSheet", "storageHygieneCard", "showHygieneConfirm"):
             self.assertIn(sheet_name, sheets)
         activity_src = (SOURCES / "Services/ActivityMonitor.swift").read_text(encoding="utf-8")
         self.assertIn("enum InstanceLogAnalyzer", activity_src)
+        self.assertIn("enum StorageHygieneScanner", activity_src)
         self.assertIn("ERROR: logging before google.Init: ", activity_src)
         self.assertIn("maxTailCacheEntries", activity_src)
         self.assertIn("diskUsageCache", activity_src)
