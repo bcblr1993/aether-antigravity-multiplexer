@@ -248,6 +248,7 @@ struct MiniSwitcherView: View {
     @ObservedObject var appearance: AppearanceStore
     @ObservedObject var dialState: MiniDialState
     @Environment(\.colorScheme) private var systemScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var pulseScale: CGFloat = 0.5
     @State private var pulseOpacity: Double = 0
 
@@ -280,17 +281,17 @@ struct MiniSwitcherView: View {
                             .fill(LinearGradient(colors: [Color.white.opacity(isHov ? 0.22 : 0.10), .clear], startPoint: .topLeading, endPoint: .bottomTrailing)))
                         .overlay(RadialWedgeShape(innerRadius: 50, outerRadius: 132, startDeg: s, endDeg: e)
                             .stroke(isHov ? palette.accentPrimary : (isAct ? statusCol : palette.hairline), lineWidth: isHov ? 1.5 : 0.8))
-                    Text(String(format: "#%02d", item.index)).font(.system(size: 11.5, weight: (isHov || isAct) ? .bold : .medium, design: .monospaced))
+                    Text(String(format: "#%02d", item.index)).font(.system(size: 11.5, weight: (isHov || isAct) ? .bold : .medium, design: .monospaced)).monospacedDigit()
                         .foregroundStyle(palette.primaryText).offset(x: CGFloat(cos(rad)) * 91, y: CGFloat(sin(rad)) * 91)
                     Circle().fill(statusCol).frame(width: 6.5, height: 6.5).offset(x: CGFloat(cos(rad)) * 116, y: CGFloat(sin(rad)) * 116)
                 }
                 .contentShape(RadialWedgeShape(innerRadius: 50, outerRadius: 132, startDeg: s, endDeg: e))
-                .offset(x: isHov ? CGFloat(cos(rad)) * 7 : 0, y: isHov ? CGFloat(sin(rad)) * 7 : 0)
-                .scaleEffect(dialState.isExpanded ? (isHov ? 1.03 : 1.0) : 0.32)
-                .rotationEffect(.degrees(dialState.isExpanded ? 0 : -14))
+                .offset(x: (isHov && !reduceMotion) ? CGFloat(cos(rad)) * 7 : 0, y: (isHov && !reduceMotion) ? CGFloat(sin(rad)) * 7 : 0)
+                .scaleEffect(dialState.isExpanded ? ((isHov && !reduceMotion) ? 1.03 : 1.0) : (reduceMotion ? 0.92 : 0.32))
+                .rotationEffect(.degrees((dialState.isExpanded || reduceMotion) ? 0 : -14))
                 .opacity(dialState.isExpanded ? (item.running || isHov ? 1 : 0.78) : 0)
-                .animation(.spring(response: 0.26, dampingFraction: 0.74).delay(dialState.isExpanded ? Double(idx) * 0.018 : Double(count - 1 - idx) * 0.012), value: dialState.isExpanded)
-                .animation(.spring(response: 0.16, dampingFraction: 0.78), value: isHov)
+                .animation(reduceMotion ? nil : .spring(response: 0.26, dampingFraction: 0.74).delay(dialState.isExpanded ? Double(idx) * 0.018 : Double(count - 1 - idx) * 0.012), value: dialState.isExpanded)
+                .animation(reduceMotion ? nil : .spring(response: 0.16, dampingFraction: 0.78), value: isHov)
                 .onTapGesture {
                     dialState.pulseToken += 1
                     store.open(item)
@@ -312,6 +313,7 @@ struct MiniSwitcherView: View {
         .frame(width: 296, height: 296)
         .preferredColorScheme(appearance.appTheme.colorScheme)
         .onChange(of: dialState.pulseToken) { _ in
+            guard !reduceMotion else { return }
             pulseScale = 0.5; pulseOpacity = 0.85
             withAnimation(.easeOut(duration: 0.28)) { pulseScale = 2.1; pulseOpacity = 0 }
         }
@@ -324,7 +326,7 @@ struct MiniSwitcherView: View {
             Circle().fill(palette.panelFill.opacity(0.95)).overlay(Circle().stroke(palette.hairline, lineWidth: 1))
                 .shadow(color: .black.opacity(0.36), radius: 14, y: 6)
             VStack(spacing: 3) {
-                Text(act.map { String(format: "%02d", $0.index) } ?? "—").font(.system(size: 16, weight: .bold, design: .monospaced)).foregroundStyle(palette.primaryText)
+                Text(act.map { String(format: "%02d", $0.index) } ?? "—").font(.system(size: 16, weight: .bold, design: .monospaced)).monospacedDigit().foregroundStyle(palette.primaryText)
                 HStack(spacing: 2.5) {
                     ForEach(Array(items.prefix(6))) { item in
                         Circle().fill(palette.statusColor(running: item.running, state: store.activity(for: item).state))
@@ -335,8 +337,9 @@ struct MiniSwitcherView: View {
 
             VStack(spacing: 2) {
                 if let act {
-                    Text(store.globalHotkeysEnabled && act.index <= 9 ? "⌥\(act.index) · \(store.metric(for: act).cpuLabel)" : store.metric(for: act).cpuLabel)
-                        .font(.system(size: 9.5, design: .monospaced)).foregroundStyle(palette.secondaryText)
+                    let metricText = act.running ? store.metric(for: act).cpuLabel : "v\(act.version)"
+                    Text(store.globalHotkeysEnabled && act.index <= 9 ? "⌥\(act.index) · \(metricText)" : metricText)
+                        .font(.system(size: 9.5, design: .monospaced)).monospacedDigit().foregroundStyle(palette.secondaryText)
                     Text(store.displayTitle(for: act).replacingOccurrences(of: "Antigravity ", with: ""))
                         .font(.system(size: 11, weight: .semibold)).foregroundStyle(palette.primaryText).lineLimit(1)
                     Text(act.running ? (act.isHidden ? "已收起" : store.activity(for: act).state.label) : "未启动")
@@ -345,16 +348,16 @@ struct MiniSwitcherView: View {
                 HStack(spacing: 4) {
                     Button("收起") { store.collapseAllToMonitorWall() }.buttonStyle(.plain)
                         .font(.system(size: 9.5, weight: .medium)).padding(.horizontal, 5).padding(.vertical, 2)
-                        .background(palette.instrumentChipTrack, in: RoundedRectangle(cornerRadius: 4))
+                        .background(palette.instrumentChipTrack, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
                     Button("主窗") { appearance.isMiniMode = false; StatusBarController.shared.openMainWindowAction() }.buttonStyle(.plain)
                         .font(.system(size: 9.5, weight: .medium)).padding(.horizontal, 5).padding(.vertical, 2)
-                        .background(palette.instrumentChipTrack, in: RoundedRectangle(cornerRadius: 4))
+                        .background(palette.instrumentChipTrack, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
                 }.padding(.top, 2)
             }.padding(.horizontal, 6).opacity(dialState.isExpanded ? 1 : 0)
         }
         .frame(width: 92, height: 92)
         .scaleEffect(dialState.isExpanded ? 1.0 : 0.61)
-        .animation(.spring(response: 0.26, dampingFraction: 0.74), value: dialState.isExpanded)
+        .animation(reduceMotion ? nil : .spring(response: 0.26, dampingFraction: 0.74), value: dialState.isExpanded)
         .gesture(DragGesture(minimumDistance: 6).onChanged { _ in
             dialState.isDragging = true
             MiniDialPanelController.shared.movePanel(center: NSEvent.mouseLocation, persist: false)

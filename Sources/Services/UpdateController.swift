@@ -47,6 +47,7 @@ final class UpdateDriver: NSObject, SPUUserDriver, ObservableObject, NSWindowDel
     private var received: UInt64 = 0
     private var accept, cancel, skip: (() -> Void)?
     private var panel: NSPanel?
+    private var hostView: NSHostingView<UpdatePage>?
     var isVisible: Bool { panel?.isVisible == true }
     var canSkip: Bool { skip != nil }
     var current: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—" }
@@ -68,13 +69,15 @@ final class UpdateDriver: NSObject, SPUUserDriver, ObservableObject, NSWindowDel
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
         window.title = next.title
+        window.appearance = AppearanceStore.shared.resolvedNSAppearance
         window.delegate = self
         window.standardWindowButton(.closeButton)?.isHidden = true
-        let host = NSHostingView(rootView: UpdatePage(driver: self, appearance: .shared))
-        // Measure before attaching so the transparent title bar adds no extra inset.
+        let host = hostView ?? NSHostingView(rootView: UpdatePage(driver: self, appearance: .shared))
+        host.rootView = UpdatePage(driver: self, appearance: .shared)
+        hostView = host
         let size = host.fittingSize
         host.sizingOptions = []
-        window.contentView = host
+        if window.contentView !== host { window.contentView = host }
         window.setContentSize(size)
         if first { window.center() }
         if activate { showUpdateInFocus() } else { window.orderFront(nil) }
@@ -103,6 +106,7 @@ final class UpdateDriver: NSObject, SPUUserDriver, ObservableObject, NSWindowDel
         skip = nil
         panel?.orderOut(nil)
         panel?.contentView = nil
+        hostView = nil
         panel = nil
     }
 

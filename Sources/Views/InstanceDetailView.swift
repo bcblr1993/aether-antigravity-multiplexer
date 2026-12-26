@@ -8,6 +8,8 @@ struct InstanceListRow: View {
     let isSelected, canUpgrade: Bool
     let onSelect: () -> Void
     let onOpen: () -> Void
+    let onUpgrade: () -> Void
+    let onInspectLogs: () -> Void
 
     @State private var isHovered = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -23,7 +25,7 @@ struct InstanceListRow: View {
             SquircleInstanceIcon(
                 item: item,
                 statusColor: palette.statusColor(running: item.running, state: activity.state),
-                cutoutBackground: palette.windowBackground,
+                cutoutBackground: isSelected ? palette.panelHoverFill : (isHovered ? palette.panelFill : palette.windowBackground),
                 palette: palette,
                 size: 36,
                 isActiveTask: isActiveTask,
@@ -89,6 +91,12 @@ struct InstanceListRow: View {
         .accessibilityAction(named: "调出窗口") {
             onSelect()
             onOpen()
+        }
+        .contextMenu {
+            InstanceQuickContextMenu(
+                item: item, store: store, canUpgrade: canUpgrade,
+                onOpen: onOpen, onUpgrade: onUpgrade, onInspectLogs: onInspectLogs
+            )
         }
         .animation(reduceMotion ? nil : AetherVisual.pressFeedback, value: isHovered)
         .onHover { isHovered = $0 }
@@ -245,17 +253,28 @@ struct InstanceDetailInspector: View {
             Text(value).font(.system(size: 21, weight: .semibold, design: .rounded)).monospacedDigit()
                 .foregroundStyle(palette.instrumentInkPrimary).lineLimit(1).minimumScaleFactor(0.65)
             if let samples {
-                if item.running { trend(samples) }
+                if item.running {
+                    trend(samples)
+                } else {
+                    Capsule().fill(palette.instrumentInkDim.opacity(0.65)).frame(height: 6)
+                }
             } else {
-                GeometryReader { geo in
-                    let ratio = CGFloat(diskUsage.profileBytes) / CGFloat(max(1, diskUsage.totalDataBytes))
-                    Capsule().fill(palette.instrumentInkDim)
-                        .overlay(alignment: .leading) {
-                            Rectangle().fill(palette.accentPrimary).frame(width: geo.size.width * ratio)
-                        }.clipShape(Capsule()).frame(height: 6).frame(maxHeight: .infinity)
-                }.frame(height: item.running ? 22 : 6)
+                VStack(alignment: .leading, spacing: 4) {
+                    GeometryReader { geo in
+                        let ratio = CGFloat(diskUsage.profileBytes) / CGFloat(max(1, diskUsage.totalDataBytes))
+                        Capsule().fill(palette.instrumentInkDim)
+                            .overlay(alignment: .leading) {
+                                Rectangle().fill(palette.accentPrimary).frame(width: geo.size.width * ratio)
+                            }.clipShape(Capsule())
+                    }.frame(height: 6)
+                    if item.running {
+                        Text("\(diskUsage.formattedProfile) / \(diskUsage.formattedUserData)")
+                            .font(.system(size: 10, design: .monospaced)).monospacedDigit()
+                            .foregroundStyle(palette.tertiaryText).lineLimit(1)
+                    }
+                }.frame(height: item.running ? 22 : 6, alignment: .center)
             }
-            Text(detail).font(.system(size: 11)).foregroundStyle(palette.secondaryText)
+            Text(detail).font(.system(size: 11)).monospacedDigit().foregroundStyle(palette.secondaryText)
                 .lineLimit(1).minimumScaleFactor(0.85)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -439,7 +458,7 @@ struct InstanceGalleryCard: View {
     @ObservedObject var store: InstanceStore
     @ObservedObject var appearance: AppearanceStore
     let palette: TahoePalette
-    let onInspect, onUpgrade: () -> Void
+    let onInspect, onOpen, onUpgrade, onInspectLogs: () -> Void
     @State private var isHovered = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -450,22 +469,34 @@ struct InstanceGalleryCard: View {
     private var dupCount: Int { store.duplicateCount(for: item) }
     private var statusColor: Color { palette.statusColor(running: item.running, state: activity.state) }
     private var isActiveTask: Bool { item.running && (activity.state == .runningTask || activity.state == .needsAttention) }
+    private var canUpgrade: Bool {
+        !item.isOriginal && store.canUpgrade && !store.sourceVersion.isEmpty && store.sourceVersion != "—" &&
+        (item.version.compare(store.sourceVersion, options: .numeric) == .orderedAscending || item.needsPatchRefresh)
+    }
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: AetherVisual.compactPanelRadius, style: .continuous)
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 11) {
                 SquircleInstanceIcon(
-                    item: item, statusColor: statusColor, cutoutBackground: palette.panelFill,
+                    item: item, statusColor: statusColor, cutoutBackground: isHovered ? palette.panelHoverFill : palette.panelFill,
                     palette: palette, size: 38, isActiveTask: isActiveTask, animationStyle: appearance.animationStyle
                 )
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(store.displayTitle(for: item)).font(.system(size: 13.5, weight: .semibold)).foregroundStyle(palette.primaryText).lineLimit(1)
+                    HStack(spacing: 6) {
+                        Text(store.displayTitle(for: item)).font(.system(size: 13.5, weight: .semibold)).foregroundStyle(palette.primaryText).lineLimit(1)
+                        Text(item.running ? (item.isHidden ? "已收起" : activity.state.label) : "未启动")
+                            .font(.system(size: 10, weight: .medium))
+                            .foregroundStyle(statusColor)
+                            .padding(.horizontal, 6).frame(height: 17)
+                            .background(statusColor.opacity(0.12), in: RoundedRectangle(cornerRadius: AetherVisual.badgeRadius, style: .continuous))
+                    }
                     Text(account.isLoggedIn ? "\(account.displayEmail(masked: store.maskAccountEmails))\(dupCount > 1 ? " · ×\(dupCount)" : "")" : "未登录")
-                        .font(.system(size: 11, design: .monospaced)).foregroundStyle(account.isLoggedIn ? palette.secondaryText : palette.sysOrange).lineLimit(1).truncationMode(.middle)
+                        .font(.system(size: 11, design: .monospaced)).monospacedDigit()
+                        .foregroundStyle(account.isLoggedIn ? palette.secondaryText : palette.sysOrange).lineLimit(1).truncationMode(.middle)
                 }
                 Spacer(minLength: 4)
-                if !item.isOriginal && store.canUpgrade && (item.version.compare(store.sourceVersion, options: .numeric) == .orderedAscending || item.needsPatchRefresh) {
+                if canUpgrade {
                     Button(action: onUpgrade) { Label("升级实例", systemImage: "arrow.up.circle").labelStyle(.iconOnly) }.buttonStyle(AppleButtonStyle(palette: palette, tone: .secondary, compact: true))
                 }
             }
@@ -476,9 +507,9 @@ struct InstanceGalleryCard: View {
                     .font(.system(size: 11, design: .monospaced)).monospacedDigit().foregroundStyle(palette.tertiaryText)
                 Spacer()
                 if item.running {
-                    Button(item.isHidden ? "恢复" : "调出") { store.open(item) }.buttonStyle(AppleButtonStyle(palette: palette, tone: .primary, compact: true))
+                    Button(item.isHidden ? "恢复" : "调出", action: onOpen).buttonStyle(AppleButtonStyle(palette: palette, tone: .primary, compact: true))
                 } else {
-                    Button("启动") { store.open(item) }.buttonStyle(AppleButtonStyle(palette: palette, tone: .secondary, compact: true))
+                    Button("启动", action: onOpen).buttonStyle(AppleButtonStyle(palette: palette, tone: .secondary, compact: true))
                 }
             }
         }
@@ -486,8 +517,48 @@ struct InstanceGalleryCard: View {
         .background(isHovered ? palette.panelHoverFill : palette.panelFill, in: shape)
         .overlay(shape.strokeBorder(isHovered ? palette.instrumentChipSelectedStroke : palette.panelRimTop.opacity(0.65), lineWidth: isHovered ? 0.85 : 0.6))
         .contentShape(shape)
-        .onTapGesture(perform: onInspect)
+        .onTapGesture(count: 2, perform: onOpen)
+        .simultaneousGesture(TapGesture(count: 1).onEnded(onInspect))
+        .contextMenu {
+            InstanceQuickContextMenu(
+                item: item, store: store, canUpgrade: canUpgrade,
+                onOpen: onOpen, onUpgrade: onUpgrade, onInspectLogs: onInspectLogs
+            )
+        }
         .onHover { isHovered = $0 }
         .animation(reduceMotion ? nil : AetherVisual.pressFeedback, value: isHovered)
+    }
+}
+
+private struct InstanceQuickContextMenu: View {
+    let item: ManagedInstance
+    @ObservedObject var store: InstanceStore
+    let canUpgrade: Bool
+    let onOpen, onUpgrade, onInspectLogs: () -> Void
+
+    var body: some View {
+        Button(item.running ? (item.isHidden ? "恢复窗口" : "调出窗口") : "启动实例", action: onOpen)
+        if item.running && !item.isHidden {
+            Button("收起窗口") { store.hideInstance(item) }
+        }
+        if canUpgrade {
+            Button("升级至 v\(store.sourceVersion)…", action: onUpgrade)
+        }
+        Divider()
+        Button("运行日志分析…", action: onInspectLogs)
+        if store.account(for: item).isLoggedIn {
+            Button("复制账号邮箱") { store.copyAccountEmail(for: item) }
+        }
+        Button(store.isShownInDock(item) ? "从程序坞隐藏" : "在程序坞中显示") {
+            store.toggleShowInDock(item)
+        }
+        Divider()
+        Button("在访达中显示应用") { store.reveal(item) }
+        Button("打开独立数据目录") { store.revealProfile(item) }
+        Button("打开日志目录") { store.showLogs(item) }
+        if item.running {
+            Divider()
+            Button("安全退出实例") { store.quit(item) }
+        }
     }
 }

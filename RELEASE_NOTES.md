@@ -1,3 +1,10 @@
+## v3.9.0 (Build 390) — 2026-12-26
+
+### UI 审查修复、原生快捷上下文菜单与视觉体验打磨
+- **工具栏排版与三列遥测条基线对齐**：修复 `unifiedToolbar` 在选中超长 Google Workspace 邮箱分组时的 `fixedSize` 水平挤压缺陷，确保 `1040pt` 窄窗口下搜索框与操作按钮稳定对齐；统一详情页三列遥测条（「CPU / 内存 / 数据占用」）在运行与待机双态下的视觉高度与等宽数字（`monospacedDigit`）基线，运行态直显「资料 / 缓存」实时字节拆分。
+- **分栏与网格全功能原生右键菜单**：为 `InstanceListRow` 与 `InstanceGalleryCard` 统一新增 `InstanceQuickContextMenu`（调出/恢复/启动、收起窗口、版本升级、运行日志分析、复制账号邮箱、切换 Dock 驻留、访达定位应用/数据/日志目录、安全退出）；网格卡片补齐「已收起」状态胶囊与双击直达窗口手势，并修复列表选中态下 `SquircleInstanceIcon` 状态点切口底色融合。
+- **迷你圆盘无障碍动效与更新面板复用**：`MiniSwitcherView` 完整接入 `accessibilityReduceMotion` 无障碍减动效与连续曲率圆角（`style: .continuous`），待机实例中心 HUD 改为显示版本号而非 `0.0%`；`UpdateDriver` 同步 `resolvedNSAppearance` 并复用 `NSHostingView` 实例以消除更新阶段切换闪烁。
+
 ## v3.8.0 (Build 380) — 2026-12-26
 
 ### 窗口响应优化、乐观状态投射与全键盘效率导航

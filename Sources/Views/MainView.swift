@@ -65,7 +65,7 @@ struct MainView: View {
     @State private var consoleExpanded = true
     @State private var autoCheckUpdates = true
 
-    private var appVersion: String { Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "3.8.0" }
+    private var appVersion: String { Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "3.9.0" }
     private var isModalPresented: Bool {
         showSettingsSheet || showCreateSheet || upgradeRequest != nil || pendingClear != nil || pendingDestroy != nil || inspectingLogs != nil
     }
@@ -228,15 +228,14 @@ struct MainView: View {
         HStack(spacing: 8) {
             HStack(spacing: 8) {
                 Text(toolbarTitle).font(.system(size: 15, weight: .semibold)).foregroundStyle(palette.primaryText)
-                    .lineLimit(1).truncationMode(.middle)
+                    .lineLimit(1).truncationMode(.middle).help(toolbarTitle)
                 Text("\(filteredInstances.count)").font(.system(size: 11, weight: .medium, design: .monospaced)).monospacedDigit()
                     .foregroundStyle(palette.secondaryText)
                     .padding(.horizontal, 7).frame(height: 20)
                     .background(palette.instrumentChipTrack, in: RoundedRectangle(cornerRadius: AetherVisual.controlRadius, style: .continuous))
                     .fixedSize(horizontal: true, vertical: false)
             }
-            .frame(maxWidth: 220, alignment: .leading)
-            .fixedSize(horizontal: true, vertical: false)
+            .frame(minWidth: 108, maxWidth: 224, alignment: .leading)
 
             Spacer(minLength: 6)
 
@@ -361,6 +360,12 @@ struct MainView: View {
                                 },
                                 onOpen: {
                                     store.open(item)
+                                },
+                                onUpgrade: {
+                                    upgradeRequest = UpgradeRequest(instances: [item], force: false)
+                                },
+                                onInspectLogs: {
+                                    inspectingLogs = item
                                 }
                             )
                         }
@@ -396,7 +401,9 @@ struct MainView: View {
                                 selectedInstanceID = item.id
                                 withAnimation(AetherVisual.anim(AetherVisual.pageFade, reduceMotion: reduceMotion, style: appearance.animationStyle)) { store.viewMode = .split }
                             },
-                            onUpgrade: { upgradeRequest = UpgradeRequest(instances: [item], force: false) }
+                            onOpen: { store.open(item) },
+                            onUpgrade: { upgradeRequest = UpgradeRequest(instances: [item], force: false) },
+                            onInspectLogs: { inspectingLogs = item }
                         )
                     }
                 }.padding(20).padding(.bottom, (store.busy || !store.output.isEmpty) ? (consoleExpanded ? 185 : 54) : 16)
