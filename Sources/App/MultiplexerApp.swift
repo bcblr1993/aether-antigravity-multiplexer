@@ -250,6 +250,11 @@ struct AntigravityMultiplexerApp: App {
         .windowStyle(.hiddenTitleBar)
         .commands {
             CommandGroup(replacing: .newItem) {
+                Button("新建分身实例…") {
+                    NotificationCenter.default.post(name: .openCreateInstanceRequested, object: nil)
+                }
+                .keyboardShortcut("n", modifiers: .command)
+                Divider()
                 Button("显示主窗口") {
                     Task { @MainActor in StatusBarController.shared.openMainWindowAction() }
                 }
@@ -258,6 +263,34 @@ struct AntigravityMultiplexerApp: App {
                     Task { @MainActor in StatusBarController.shared.toggleMiniModeAction() }
                 }
                 .keyboardShortcut("m", modifiers: [.command, .shift])
+            }
+            CommandMenu("实例") {
+                Button("调出当前选中实例") {
+                    NotificationCenter.default.post(name: .openSelectedInstanceRequested, object: nil)
+                }
+                .keyboardShortcut(.return, modifiers: .command)
+                Button("选择上一个实例") {
+                    NotificationCenter.default.post(name: .selectPreviousInstanceRequested, object: nil)
+                }
+                .keyboardShortcut(.upArrow, modifiers: .command)
+                Button("选择下一个实例") {
+                    NotificationCenter.default.post(name: .selectNextInstanceRequested, object: nil)
+                }
+                .keyboardShortcut(.downArrow, modifiers: .command)
+                Divider()
+                Button("搜索实例…") {
+                    NotificationCenter.default.post(name: .focusSearchRequested, object: nil)
+                }
+                .keyboardShortcut("f", modifiers: .command)
+                Button("刷新实例状态") {
+                    NotificationCenter.default.post(name: .refreshInstancesRequested, object: nil)
+                }
+                .keyboardShortcut("r", modifiers: .command)
+                Divider()
+                Button("收起全部窗口") {
+                    Task { @MainActor in store.collapseAllToMonitorWall() }
+                }
+                .keyboardShortcut("k", modifiers: [.command, .shift])
             }
             CommandGroup(replacing: .appInfo) {
                 Button("关于 Aether Antigravity Multiplexer") { updaterController.about() }

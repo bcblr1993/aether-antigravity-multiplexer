@@ -65,7 +65,10 @@ struct MainView: View {
     @State private var consoleExpanded = true
     @State private var autoCheckUpdates = true
 
-    private var appVersion: String { Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "3.7.0" }
+    private var appVersion: String { Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "3.8.0" }
+    private var isModalPresented: Bool {
+        showSettingsSheet || showCreateSheet || upgradeRequest != nil || pendingClear != nil || pendingDestroy != nil || inspectingLogs != nil
+    }
     private var palette: TahoePalette {
         appearance.resolvePalette(systemScheme: systemScheme)
     }
@@ -168,6 +171,26 @@ struct MainView: View {
             autoCheckUpdates = updaterController.updater.automaticallyChecksForUpdates
             showSettingsSheet = true
         }
+        .onReceive(NotificationCenter.default.publisher(for: .focusSearchRequested)) { _ in
+            guard !isModalPresented else { return }
+            if appearance.isMiniMode { StatusBarController.shared.openMainWindowAction() }
+            searchFocused = true
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .refreshInstancesRequested)) { _ in
+            store.refresh(force: true)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .selectPreviousInstanceRequested)) { _ in
+            guard !isModalPresented else { return }
+            selectAdjacentInstance(offset: -1)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .selectNextInstanceRequested)) { _ in
+            guard !isModalPresented else { return }
+            selectAdjacentInstance(offset: 1)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .openSelectedInstanceRequested)) { _ in
+            guard !isModalPresented, let target = selectedInstance else { return }
+            store.open(target)
+        }
         .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didLaunchApplicationNotification)) { store.handleWorkspaceNotification($0) }
         .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didTerminateApplicationNotification)) { store.handleWorkspaceNotification($0) }
         .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didActivateApplicationNotification)) { store.handleWorkspaceNotification($0) }
@@ -223,6 +246,11 @@ struct MainView: View {
                 TextField("搜索实例、邮箱或工作区", text: $searchText)
                     .textFieldStyle(.plain).font(.system(size: 12))
                     .focused($searchFocused)
+                    .onExitCommand {
+                        if !searchText.isEmpty { searchText = "" }
+                        searchFocused = false
+                    }
+                    .help("搜索实例、邮箱或工作区 (⌘F)")
                 if !searchText.isEmpty {
                     Button { searchText = "" } label: {
                         Image(systemName: "xmark.circle.fill").font(.system(size: 11.5)).foregroundStyle(palette.tertiaryText)
@@ -291,6 +319,7 @@ struct MainView: View {
                     HStack(spacing: 4) { Image(systemName: "plus").font(.system(size: 11, weight: .bold)); Text("新建实例") }
                 }
                 .buttonStyle(AppleButtonStyle(palette: palette, tone: .primary, compact: true))
+                .help("新建分身实例 (⌘N)")
                 .fixedSize(horizontal: true, vertical: false)
             }
             .fixedSize(horizontal: true, vertical: false)
@@ -373,6 +402,16 @@ struct MainView: View {
                 }.padding(20).padding(.bottom, (store.busy || !store.output.isEmpty) ? (consoleExpanded ? 185 : 54) : 16)
             }
         }.background(palette.inspectorBackground)
+    }
+
+    private func selectAdjacentInstance(offset: Int) {
+        let items = filteredInstances
+        guard !items.isEmpty else { return }
+        let currentIndex = selectedInstance.flatMap { sel in items.firstIndex(where: { $0.id == sel.id }) } ?? 0
+        let nextIndex = min(max(currentIndex + offset, 0), items.count - 1)
+        withAnimation(AetherVisual.anim(AetherVisual.quickFade, reduceMotion: reduceMotion, style: appearance.animationStyle)) {
+            selectedInstanceID = items[nextIndex].id
+        }
     }
 
     private func emptyStateView(compact: Bool) -> some View {

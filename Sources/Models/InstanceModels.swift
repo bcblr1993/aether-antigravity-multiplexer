@@ -754,4 +754,9 @@ extension Notification.Name {
     static let openMainWindowRequested = Notification.Name("openMainWindowRequested")
     static let openCreateInstanceRequested = Notification.Name("openCreateInstanceRequested")
     static let openSettingsRequested = Notification.Name("openSettingsRequested")
+    static let focusSearchRequested = Notification.Name("focusSearchRequested")
+    static let refreshInstancesRequested = Notification.Name("refreshInstancesRequested")
+    static let selectPreviousInstanceRequested = Notification.Name("selectPreviousInstanceRequested")
+    static let selectNextInstanceRequested = Notification.Name("selectNextInstanceRequested")
+    static let openSelectedInstanceRequested = Notification.Name("openSelectedInstanceRequested")
 }

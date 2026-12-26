@@ -781,17 +781,26 @@ final class InstanceStore: ObservableObject {
 
     func open(_ item: ManagedInstance) {
         let now = Date()
-        if let last = lastOpenTime[item.id], now.timeIntervalSince(last) < 0.6 { return }
+        if let last = lastOpenTime[item.id], now.timeIntervalSince(last) < 0.45 { return }
         lastOpenTime[item.id] = now
         syncAppStorageSettings(for: [item])
         lastFrontmostAntigravityBundle = item.bundleID
         activeInstanceBundleID = item.bundleID
 
+        if item.running && item.isHidden {
+            lastOpenWindowBundles.insert(item.bundleID)
+            projectHiddenState(for: [item.id], isHidden: false)
+        }
+
         if let app = runningApplication(bundleID: item.bundleID, path: item.path) {
             _ = app.unhide()
             app.activate(options: [.activateIgnoringOtherApps])
             let pid = app.processIdentifier
-            Task.detached(priority: .utility) { Self.unminimizeWindowsViaAccessibility(pid: pid) }
+            DispatchQueue.global(qos: .userInteractive).async { Self.unminimizeWindowsViaAccessibility(pid: pid) }
+            if !item.isHidden {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.22) { [weak self] in self?.refreshRunningStates() }
+                return
+            }
         }
         let cfg = NSWorkspace.OpenConfiguration(); cfg.activates = true; cfg.createsNewApplicationInstance = false
         NSWorkspace.shared.openApplication(at: item.path, configuration: cfg) { [weak self] app, _ in
@@ -799,9 +808,26 @@ final class InstanceStore: ObservableObject {
                 app?.activate(options: [.activateIgnoringOtherApps])
                 self?.refreshRunningStates()
             }
-            for delay in [0.8, 1.8] {
+            for delay in [0.65, 1.5] {
                 DispatchQueue.main.asyncAfter(deadline: .now() + delay) { self?.refreshRunningStates() }
             }
+        }
+    }
+
+    private func projectHiddenState(for targetIDs: Set<String>, isHidden: Bool) {
+        guard !targetIDs.isEmpty else { return }
+        var changed = false
+        let projected = instances.map { current -> ManagedInstance in
+            guard targetIDs.contains(current.id), current.running, current.isHidden != isHidden else { return current }
+            changed = true
+            return ManagedInstance(
+                id: current.id, name: current.name, path: current.path, bundleID: current.bundleID,
+                version: current.version, index: current.index, running: current.running,
+                isHidden: isHidden, needsPatchRefresh: current.needsPatchRefresh
+            )
+        }
+        if changed {
+            withAnimation(.easeOut(duration: 0.14)) { instances = projected }
         }
     }
 
@@ -826,6 +852,9 @@ final class InstanceStore: ObservableObject {
 
     func hideInstance(_ item: ManagedInstance) {
         guard let app = runningApplication(bundleID: item.bundleID, path: item.path) else { return }
+        lastOpenWindowBundles.remove(item.bundleID)
+        if activeInstanceBundleID == item.bundleID { activeInstanceBundleID = nil }
+        projectHiddenState(for: [item.id], isHidden: true)
         syncAppStorageSettings(for: [item])
         collapseInstanceWindow(item, app: app)
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { self.refreshRunningStates() }
@@ -833,6 +862,8 @@ final class InstanceStore: ObservableObject {
 
     func collapseAllToMonitorWall() {
         let runningItems = instances.filter(\.running)
+        lastOpenWindowBundles.removeAll()
+        projectHiddenState(for: Set(runningItems.map(\.id)), isHidden: true)
         var pids: [pid_t] = []
         for item in runningItems {
             if let app = runningApplication(bundleID: item.bundleID, path: item.path) {
@@ -913,11 +944,16 @@ final class InstanceStore: ObservableObject {
         var windowsRef: CFTypeRef?
         guard AXUIElementCopyAttributeValue(appElem, kAXWindowsAttribute as CFString, &windowsRef) == .success,
               let windows = windowsRef as? [AXUIElement] else { return }
+        var raisedPrimary = false
         for win in windows {
             var minRef: CFTypeRef?
             if AXUIElementCopyAttributeValue(win, "AXMinimized" as CFString, &minRef) == .success,
                (minRef as? NSNumber)?.boolValue == true {
                 _ = AXUIElementSetAttributeValue(win, "AXMinimized" as CFString, kCFBooleanFalse)
+            }
+            if !raisedPrimary {
+                _ = AXUIElementPerformAction(win, kAXRaiseAction as CFString)
+                raisedPrimary = true
             }
         }
     }
@@ -1045,13 +1081,24 @@ final class InstanceStore: ObservableObject {
             try? pipe.fileHandleForWriting.close()
             DispatchQueue.global(qos: .userInitiated).async { [weak self] in
                 var decoder = ScriptOutputDecoder()
+                var pendingChunk = ""
+                var lastFlushTime = CFAbsoluteTimeGetCurrent()
                 while true {
                     let data = pipe.fileHandleForReading.availableData
                     guard !data.isEmpty else { break }
                     let text = decoder.append(data)
-                    if !text.isEmpty { DispatchQueue.main.async { self?.processStreamChunk(text) } }
+                    if !text.isEmpty {
+                        pendingChunk += text
+                        let now = CFAbsoluteTimeGetCurrent()
+                        if pendingChunk.contains("[PROGRESS:") || (now - lastFlushTime) >= 0.04 {
+                            let flushed = pendingChunk
+                            pendingChunk = ""
+                            lastFlushTime = now
+                            DispatchQueue.main.async { self?.processStreamChunk(flushed) }
+                        }
+                    }
                 }
-                let tail = decoder.append(Data(), finishing: true)
+                let tail = pendingChunk + decoder.append(Data(), finishing: true)
                 process.waitUntilExit()
                 try? pipe.fileHandleForReading.close()
                 DispatchQueue.main.async {
