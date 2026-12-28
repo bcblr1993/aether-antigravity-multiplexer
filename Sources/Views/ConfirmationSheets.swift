@@ -299,6 +299,17 @@ struct DangerConfirmationSheet: View {
     }
 }
 
+enum PreferencesTab: String, CaseIterable, Identifiable {
+    case appearance, general, engine
+    var id: Self { self }
+    var title: String {
+        switch self { case .appearance: return "外观与色彩"; case .general: return "通用与交互"; case .engine: return "引擎与存储" }
+    }
+    var symbol: String {
+        switch self { case .appearance: return "paintpalette"; case .general: return "slider.horizontal.3"; case .engine: return "internaldrive" }
+    }
+}
+
 /// Faithful AetherRoute v4.0 Appearance & Color Study Studio Preferences Sheet.
 struct PreferencesSheet: View {
     @ObservedObject var store: InstanceStore
@@ -308,8 +319,11 @@ struct PreferencesSheet: View {
     let onCheckForUpdates: () -> Void
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Namespace private var tabNS
+    @State private var selectedTab: PreferencesTab = .appearance
     @State private var showDiagnosticDetails = false
     @State private var hygieneItems: [StorageHygieneItem] = []
+    @State private var selectedHygieneIDs = Set<String>()
     @State private var isScanningHygiene = false
     @State private var showHygieneConfirm = false
     @State private var lastHygieneNotice = ""
@@ -325,18 +339,74 @@ struct PreferencesSheet: View {
         }
     }
 
+    private var selectedHygieneItems: [StorageHygieneItem] {
+        hygieneItems.filter { selectedHygieneIDs.contains($0.id) }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                SheetSymbol(name: "gearshape", color: palette.symbolTint, size: 34)
-                Text("外观与系统设置").font(.system(size: 17, weight: .semibold)).foregroundStyle(palette.primaryText)
+            HStack(spacing: 12) {
+                SheetSymbol(name: "gearshape", color: palette.symbolTint, size: 32)
+                Text("外观与系统设置").font(.system(size: 16, weight: .semibold)).foregroundStyle(palette.primaryText)
                 Spacer()
+                HStack(spacing: 2) {
+                    ForEach(PreferencesTab.allCases) { tab in
+                        let active = selectedTab == tab
+                        Button {
+                            withAnimation(AetherVisual.anim(AetherVisual.gentleSpring, reduceMotion: reduceMotion, style: appearance.animationStyle)) {
+                                selectedTab = tab
+                            }
+                        } label: {
+                            HStack(spacing: 4) {
+                                Image(systemName: tab.symbol).font(.system(size: 10.5))
+                                Text(tab.title).font(.system(size: 11.5, weight: active ? .semibold : .medium))
+                            }
+                            .foregroundStyle(active ? palette.primaryText : palette.secondaryText)
+                            .padding(.horizontal, 9).frame(height: 24)
+                            .background {
+                                if active {
+                                    RoundedRectangle(cornerRadius: 5.5, style: .continuous).fill(palette.instrumentChipSelected)
+                                        .overlay(RoundedRectangle(cornerRadius: 5.5, style: .continuous).strokeBorder(palette.instrumentChipSelectedStroke, lineWidth: 0.5))
+                                        .matchedGeometryEffect(id: "prefTab", in: tabNS)
+                                }
+                            }
+                        }.buttonStyle(.plain)
+                    }
+                }
+                .padding(2).background(palette.instrumentChipTrack, in: RoundedRectangle(cornerRadius: AetherVisual.controlRadius, style: .continuous))
                 Button("完成") { dismiss() }.buttonStyle(AppleButtonStyle(palette: palette, tone: .secondary, compact: true)).keyboardShortcut(.cancelAction)
-            }.padding(.horizontal, 20).frame(height: 62).background(palette.accentPrimary.opacity(0.055))
+            }.padding(.horizontal, 18).frame(height: 60).background(palette.accentPrimary.opacity(0.055))
             AetherInstrumentHairline(color: palette.hairline)
 
             ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
+                VStack(alignment: .leading, spacing: 16) {
+                    switch selectedTab {
+                    case .appearance:
+                        appearanceTabContent
+                    case .general:
+                        generalTabContent
+                    case .engine:
+                        engineTabContent
+                        storageHygieneCard
+                    }
+                }.padding(18)
+            }.frame(height: 520)
+        }
+        .frame(width: 600).background(palette.windowBackground).tint(palette.accentPrimary)
+        .onAppear { reloadStorageHygiene() }
+        .alert("确认清理已勾选的历史备份与孤儿残留？", isPresented: $showHygieneConfirm) {
+            Button("取消", role: .cancel) {}
+            Button("确认清理 (\(InstanceDiskUsage.formatBytes(selectedHygieneBytes)))", role: .destructive) {
+                executeStorageHygieneCleanup()
+            }
+        } message: {
+            let targets = selectedHygieneItems
+            Text("将清理以下 \(targets.count) 项已勾选残留（未勾选项将保留，且绝不触碰任何现有实例代码、账号或工作区）：\n" + targets.prefix(6).map(\.displayPath).joined(separator: "\n"))
+        }
+    }
+
+    @ViewBuilder
+    private var appearanceTabContent: some View {
                     // 1. Appearance (System / Light / Dark)
                     GroupedInsetCard(palette: palette) {
                         HStack(spacing: 12) {
@@ -471,6 +541,10 @@ struct PreferencesSheet: View {
                     }
 
                     // 4. Motion & System
+    }
+
+    @ViewBuilder
+    private var generalTabContent: some View {
                     GroupedInsetCard(palette: palette) {
                         VStack(alignment: .leading, spacing: 0) {
                             HStack(spacing: 12) {
@@ -495,6 +569,32 @@ struct PreferencesSheet: View {
                             }
                             .padding(.horizontal, 16).padding(.vertical, 11)
                             AetherInstrumentHairline(color: palette.hairline, horizontalInset: 16)
+                            toggleRow("全局快捷键 (⌥0 ~ ⌥9)", subtitle: "⌥0 收起全部窗口，⌥1~⌥9 秒切对应编号实例", isOn: $store.globalHotkeysEnabled)
+                                .padding(.horizontal, 16).padding(.vertical, 10)
+                            AetherInstrumentHairline(color: palette.hairline, horizontalInset: 16)
+                            toggleRow("迷你悬浮圆盘置顶", subtitle: "迷你模式圆盘始终悬浮于其他应用窗口之上", isOn: $appearance.miniAlwaysOnTop)
+                                .padding(.horizontal, 16).padding(.vertical, 10)
+                            AetherInstrumentHairline(color: palette.hairline, horizontalInset: 16)
+                            toggleRow("后台任务完成通知", subtitle: "Agent 完成、挂起或等待确认时推送系统通知", isOn: $store.notificationsEnabled)
+                                .padding(.horizontal, 16).padding(.vertical, 10)
+                            AetherInstrumentHairline(color: palette.hairline, horizontalInset: 16)
+                            HStack {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("Sparkle 自动检查更新").font(.system(size: 13, weight: .medium)).foregroundStyle(palette.primaryText)
+                                    Text("发现新版本适配时自动提醒").font(.system(size: 11.5)).foregroundStyle(palette.secondaryText)
+                                }
+                                Spacer()
+                                Button("检查更新…") { dismiss(); onCheckForUpdates() }.buttonStyle(AppleButtonStyle(palette: palette, tone: .secondary, compact: true))
+                                Toggle("", isOn: $autoCheckUpdates).labelsHidden().toggleStyle(.switch).tint(palette.accentPrimary)
+                            }.padding(.horizontal, 16).padding(.vertical, 10)
+                        }
+                    }
+    }
+
+    @ViewBuilder
+    private var engineTabContent: some View {
+                    GroupedInsetCard(palette: palette) {
+                        VStack(alignment: .leading, spacing: 0) {
                             HStack(spacing: 10) {
                                 VStack(alignment: .leading, spacing: 2) {
                                     HStack(spacing: 6) {
@@ -514,7 +614,7 @@ struct PreferencesSheet: View {
                                     }
                                 }.buttonStyle(AppleButtonStyle(palette: palette, tone: .subtle, compact: true))
                                 Button("重新检测") { store.recheckSourceCompatibility() }.buttonStyle(AppleButtonStyle(palette: palette, tone: .secondary, compact: true))
-                            }.padding(.horizontal, 16).padding(.vertical, 11)
+                            }.padding(.horizontal, 16).padding(.vertical, 12)
                             if showDiagnosticDetails {
                                 VStack(alignment: .leading, spacing: 8) {
                                     ScrollView {
@@ -525,7 +625,7 @@ struct PreferencesSheet: View {
                                             .frame(maxWidth: .infinity, alignment: .leading)
                                             .padding(10)
                                     }
-                                    .frame(height: 120)
+                                    .frame(height: 132)
                                     .background(palette.instrumentChipTrack, in: RoundedRectangle(cornerRadius: AetherVisual.cardRadius, style: .continuous))
                                     HStack {
                                         Spacer()
@@ -538,63 +638,37 @@ struct PreferencesSheet: View {
                                 .padding(.horizontal, 16).padding(.bottom, 12)
                                 .transition(AetherVisual.accordionExpand(reduceMotion: reduceMotion))
                             }
-                            AetherInstrumentHairline(color: palette.hairline, horizontalInset: 16)
-                            toggleRow("全局快捷键 (⌥1 ~ ⌥9)", subtitle: "快速唤起或折叠对应编号实例", isOn: $store.globalHotkeysEnabled)
-                                .padding(.horizontal, 16).padding(.vertical, 10)
-                            AetherInstrumentHairline(color: palette.hairline, horizontalInset: 16)
-                            toggleRow("后台任务完成通知", subtitle: "Agent 完成、挂起或等待确认时推送系统通知", isOn: $store.notificationsEnabled)
-                                .padding(.horizontal, 16).padding(.vertical, 10)
-                            AetherInstrumentHairline(color: palette.hairline, horizontalInset: 16)
-                            HStack {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text("Sparkle 自动检查更新").font(.system(size: 13, weight: .medium)).foregroundStyle(palette.primaryText)
-                                    Text("发现新版本适配时自动提醒").font(.system(size: 11.5)).foregroundStyle(palette.secondaryText)
-                                }
-                                Spacer()
-                                Button("检查更新…") { dismiss(); onCheckForUpdates() }.buttonStyle(AppleButtonStyle(palette: palette, tone: .secondary, compact: true))
-                                Toggle("", isOn: $autoCheckUpdates).labelsHidden().toggleStyle(.switch).tint(palette.accentPrimary)
-                            }.padding(.horizontal, 16).padding(.vertical, 10)
                         }
                     }
-
-                    // 5. Storage Hygiene & Orphan Inspector
-                    storageHygieneCard
-                }.padding(18)
-            }.frame(maxHeight: 580)
-        }
-        .frame(width: 560).background(palette.windowBackground).tint(palette.accentPrimary)
-        .onAppear { reloadStorageHygiene() }
-        .alert("确认清理历史备份与孤儿日志残留？", isPresented: $showHygieneConfirm) {
-            Button("取消", role: .cancel) {}
-            Button("确认清理 (\(InstanceDiskUsage.formatBytes(reclaimableHygieneBytes)))", role: .destructive) {
-                executeStorageHygieneCleanup()
-            }
-        } message: {
-            Text("将清理以下 \(hygieneItems.count) 项与当前已安装实例无关的历史备份或孤儿残留（不会触碰任何现有实例代码、账号或工作区）：\n" + hygieneItems.prefix(6).map(\.displayPath).joined(separator: "\n"))
-        }
     }
 
-    private var reclaimableHygieneBytes: Int64 {
-        hygieneItems.reduce(0) { $0 + $1.bytes }
+    private var selectedHygieneBytes: Int64 {
+        selectedHygieneItems.reduce(0) { $0 + $1.bytes }
     }
 
     private var storageHygieneCard: some View {
-        GroupedInsetCard(palette: palette) {
+        let allSelected = !hygieneItems.isEmpty && selectedHygieneIDs.count == hygieneItems.count
+        return GroupedInsetCard(palette: palette) {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 8) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("存储巡检与残留清理").font(.system(size: 13, weight: .semibold)).foregroundStyle(palette.primaryText)
-                        Text("全实例数据占用 \(store.totalFleetDataLabel) · 可清理残留 \(InstanceDiskUsage.formatBytes(reclaimableHygieneBytes))")
+                        Text("全实例数据占用 \(store.totalFleetDataLabel) · 已勾选 \(selectedHygieneItems.count)/\(hygieneItems.count) 项 (\(InstanceDiskUsage.formatBytes(selectedHygieneBytes)))")
                             .font(.system(size: 11.5)).monospacedDigit().foregroundStyle(palette.secondaryText)
                     }
                     Spacer()
+                    if !hygieneItems.isEmpty {
+                        Button(allSelected ? "取消全选" : "全选") {
+                            selectedHygieneIDs = allSelected ? [] : Set(hygieneItems.map(\.id))
+                        }.buttonStyle(AppleButtonStyle(palette: palette, tone: .subtle, compact: true))
+                    }
                     Button(isScanningHygiene ? "扫描中…" : "重新扫描") { reloadStorageHygiene() }
                         .buttonStyle(AppleButtonStyle(palette: palette, tone: .secondary, compact: true))
                         .disabled(isScanningHygiene)
                     if !hygieneItems.isEmpty {
-                        Button("清理残留…") { showHygieneConfirm = true }
+                        Button("清理已选…") { showHygieneConfirm = true }
                             .buttonStyle(AppleButtonStyle(palette: palette, tone: .primary, compact: true))
-                            .disabled(isScanningHygiene || store.busy)
+                            .disabled(isScanningHygiene || store.busy || selectedHygieneItems.isEmpty)
                     }
                 }
                 if !lastHygieneNotice.isEmpty {
@@ -605,8 +679,16 @@ struct PreferencesSheet: View {
                         .font(.system(size: 11.5)).foregroundStyle(palette.tertiaryText)
                 } else {
                     ForEach(hygieneItems) { entry in
+                        let checked = selectedHygieneIDs.contains(entry.id)
                         AetherInstrumentHairline(color: palette.hairline)
                         HStack(spacing: 8) {
+                            Button {
+                                if checked { selectedHygieneIDs.remove(entry.id) } else { selectedHygieneIDs.insert(entry.id) }
+                            } label: {
+                                Image(systemName: checked ? "checkmark.square.fill" : "square")
+                                    .font(.system(size: 13.5))
+                                    .foregroundStyle(checked ? palette.accentPrimary : palette.tertiaryText)
+                            }.buttonStyle(.plain)
                             VStack(alignment: .leading, spacing: 1.5) {
                                 HStack(spacing: 6) {
                                     Text(entry.title).font(.system(size: 12, weight: .medium)).foregroundStyle(palette.primaryText).lineLimit(1)
@@ -638,19 +720,22 @@ struct PreferencesSheet: View {
             let scanned = StorageHygieneScanner.scan(installedInstances: snapshot)
             await MainActor.run {
                 hygieneItems = scanned
+                selectedHygieneIDs = Set(scanned.map(\.id))
                 isScanningHygiene = false
             }
         }
     }
 
     private func executeStorageHygieneCleanup() {
-        let targets = hygieneItems
+        let targets = selectedHygieneItems
+        guard !targets.isEmpty else { return }
         isScanningHygiene = true
         Task.detached(priority: .userInitiated) {
             let result = StorageHygieneScanner.removeConfirmedItems(targets)
             let refreshed = StorageHygieneScanner.scan(installedInstances: await MainActor.run { store.instances })
             await MainActor.run {
                 hygieneItems = refreshed
+                selectedHygieneIDs = Set(refreshed.map(\.id))
                 isScanningHygiene = false
                 lastHygieneNotice = "已清理 \(result.removedCount) 项残留，释放 \(InstanceDiskUsage.formatBytes(result.freedBytes))"
             }

@@ -366,11 +366,7 @@ enum AnimationStyle: String, CaseIterable, Identifiable {
     case vivid, subtle, reduced
     var id: String { rawValue }
     var title: String {
-        switch self {
-        case .vivid: return "灵动"
-        case .subtle: return "柔和"
-        case .reduced: return "精简"
-        }
+        switch self { case .vivid: return "灵动"; case .subtle: return "柔和"; case .reduced: return "精简" }
     }
     var subtitle: String {
         switch self {
@@ -378,30 +374,6 @@ enum AnimationStyle: String, CaseIterable, Identifiable {
         case .subtle: return "轻量过渡动画，保留低频呼吸提示"
         case .reduced: return "最小化动态效果，极致省电与流畅"
         }
-    }
-    var allowsHoverScale: Bool { self == .vivid }
-    var allowsAmbientMotion: Bool { self == .vivid }
-    var allowsLivePulse: Bool { self != .reduced }
-
-    func spring(reduceMotion: Bool) -> Animation? {
-        guard !reduceMotion && self != .reduced else { return nil }
-        return self == .vivid
-            ? .spring(response: 0.34, dampingFraction: 0.78)
-            : .easeInOut(duration: 0.22)
-    }
-
-    func quickSpring(reduceMotion: Bool) -> Animation? {
-        guard !reduceMotion && self != .reduced else { return nil }
-        return self == .vivid
-            ? .spring(response: 0.26, dampingFraction: 0.82)
-            : .easeOut(duration: 0.16)
-    }
-
-    func smooth(reduceMotion: Bool) -> Animation? {
-        guard !reduceMotion && self != .reduced else { return nil }
-        return self == .vivid
-            ? .easeInOut(duration: 0.32)
-            : .easeInOut(duration: 0.18)
     }
 }
 

@@ -16,28 +16,22 @@ enum AetherVisual {
     // 4-point spacing grid
     static let sMicro: CGFloat = 2
     static let s1: CGFloat = 4
-    static let sCompact: CGFloat = 6
     static let s2: CGFloat = 8
     static let sRow: CGFloat = 10
     static let s3: CGFloat = 12
     static let s4: CGFloat = 16
-    static let s5: CGFloat = 20
-    static let s6: CGFloat = 24
 
     // Concentric radii (Fanito 7pt frosted chip -> 18pt top-level panel)
     static let badgeRadius: CGFloat = 4
     static let controlRadius: CGFloat = 7
     static let sidebarSelectionRadius: CGFloat = 7
-    static let heroPillRadius: CGFloat = 7
     static let cardRadius: CGFloat = 10
     static let compactPanelRadius: CGFloat = 14
-    static let sidebarRadius: CGFloat = 16
     static let panelRadius: CGFloat = 18
 
     // Control height tiers
     static let controlHeightInline: CGFloat = 26
     static let controlHeightCompact: CGFloat = 32
-    static let controlHeightRegular: CGFloat = 40
 
     // Lens slider dimensions
     static let sliderTrackHeight: CGFloat = 6
@@ -52,10 +46,7 @@ enum AetherVisual {
     static let pageFade = Animation.easeOut(duration: 0.16)
     static let disclosure = Animation.spring(response: 0.30, dampingFraction: 0.88)
     static let gentleSpring = Animation.spring(response: 0.32, dampingFraction: 0.86)
-    static let panelSpring = Animation.spring(response: 0.42, dampingFraction: 0.88)
     static let liquidPressSpring = Animation.spring(response: 0.28, dampingFraction: 0.60)
-    static let liquidHoverSpringX = Animation.spring(response: 0.37, dampingFraction: 0.42)
-    static let liquidHoverSpringY = Animation.spring(response: 0.52, dampingFraction: 0.34)
     static let liquidPinchSpring = Animation.spring(response: 0.32, dampingFraction: 0.72)
     static let confirmPulseSpring = Animation.spring(response: 0.30, dampingFraction: 0.52)
 
@@ -125,9 +116,8 @@ enum AetherVisual {
 struct TahoePalette {
     let isDark: Bool
     let windowBackground, sidebarGlassTint, toolbarGlassTint, listBackground, inspectorBackground: Color
-    let groupBackground, groupHoverBackground, pillBackground, pillHoverBackground, inputBackground: Color
-    let hairline, windowBorder, glassBorder, primaryText, secondaryText, tertiaryText: Color
-    let sysBlue, sysBlueSoft, sysGreen, sysOrange, sysRed, squircleBackground, squircleBorder, cardShadow: Color
+    let hairline, primaryText, secondaryText, tertiaryText: Color
+    let sysBlue, sysGreen, sysOrange, sysRed, squircleBackground, squircleBorder: Color
     // AetherRoute v4.0 Fanito Monochrome Instrument tokens
     let instrumentInkPrimary, instrumentInkMid, instrumentInkDim: Color
     let instrumentChipTrack, instrumentChipSelected, instrumentChipSelectedStroke: Color
@@ -140,10 +130,6 @@ struct TahoePalette {
 
     var panelRimGradient: LinearGradient {
         LinearGradient(colors: [panelRimTop, panelRimBottom], startPoint: .topLeading, endPoint: .bottomTrailing)
-    }
-
-    var accentGradient: LinearGradient {
-        LinearGradient(colors: [accentPrimary, accentSecondary], startPoint: .topLeading, endPoint: .bottomTrailing)
     }
 
     static func resolve(
@@ -168,7 +154,6 @@ struct TahoePalette {
         let panelAlpha: Double = isDark ? (0.94 - 0.36 * t) : (0.96 - 0.22 * t)
         let panelHoverAlpha: Double = isDark ? min(1.0, panelAlpha + 0.12) : min(1.0, panelAlpha + 0.06)
         let accent = sample.prominentAccentRGB.color()
-        let accentSoft = sample.prominentAccentRGB.color(opacity: isDark ? 0.22 : 0.13)
         let accentSec = (isDark ? sample.pulsePrimaryRGB : sample.t3).clampedMaxLuminance(0.28, toward: sample.t4).color()
         let usesSpectrum = sample.style.isSpectrumTheme
 
@@ -193,25 +178,16 @@ struct TahoePalette {
             toolbarGlassTint: Color.clear,
             listBackground: isDark ? Color.white.opacity(0.015) : Color.white.opacity(0.22),
             inspectorBackground: Color.clear,
-            groupBackground: sample.panelSolidRGB.color(opacity: panelAlpha),
-            groupHoverBackground: sample.panelHoverRGB.color(opacity: panelHoverAlpha),
-            pillBackground: chipTrack,
-            pillHoverBackground: isDark ? Color.white.opacity(0.11) : Color.black.opacity(0.085),
-            inputBackground: chipTrack,
             hairline: hairline,
-            windowBorder: hairline,
-            glassBorder: rimTop,
             primaryText: inkPrimary,
             secondaryText: isDark ? Color(hex: 0xA8A8B0) : Color(hex: 0x62626A),
             tertiaryText: isDark ? Color(hex: 0x74747C) : Color(hex: 0x8A8A92),
             sysBlue: accent,
-            sysBlueSoft: accentSoft,
             sysGreen: isDark ? Color(hex: 0x30D158) : Color(hex: 0x34C759),
             sysOrange: isDark ? Color(hex: 0xFF9F0A) : Color(hex: 0xD97706),
             sysRed: isDark ? Color(hex: 0xFF453A) : Color(hex: 0xDC2626),
             squircleBackground: isDark ? sample.panelHoverRGB.color(opacity: 0.92) : Color.white.opacity(0.95),
             squircleBorder: isDark ? Color.white.opacity(0.14) : Color.black.opacity(0.09),
-            cardShadow: isDark ? Color.black.opacity(0.30) : Color.black.opacity(0.05),
             instrumentInkPrimary: inkPrimary,
             instrumentInkMid: inkMid,
             instrumentInkDim: inkDim,
@@ -684,13 +660,6 @@ private struct LiquidGlassGroupModifier: ViewModifier {
 }
 
 extension View {
-    func aetherPanel(palette: TahoePalette, cornerRadius: CGFloat = AetherVisual.panelRadius) -> some View {
-        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-        return background(palette.panelFill, in: shape)
-            .overlay(shape.strokeBorder(palette.panelRimGradient, lineWidth: 0.75))
-            .clipShape(shape)
-    }
-
     func liquidGlassChrome(variant: LiquidGlassVariant = .regular, cornerRadius: CGFloat? = nil, tint: Color? = nil, solidFallback: Color, borderFallback: Color, interactive: Bool = false) -> some View {
         modifier(LiquidGlassChromeModifier(variant: variant, cornerRadius: cornerRadius, tint: tint, solidFallback: solidFallback, borderFallback: borderFallback, interactive: interactive))
     }
