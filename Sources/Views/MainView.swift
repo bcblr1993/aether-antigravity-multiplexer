@@ -65,14 +65,13 @@ struct MainView: View {
     @State private var consoleExpanded = true
     @State private var autoCheckUpdates = true
 
-    private var appVersion: String { Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "4.0.0" }
+    private var appVersion: String { Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "4.1.0" }
     private var isModalPresented: Bool {
         showSettingsSheet || showCreateSheet || upgradeRequest != nil || pendingClear != nil || pendingDestroy != nil || inspectingLogs != nil
     }
     private var palette: TahoePalette {
         appearance.resolvePalette(systemScheme: systemScheme)
     }
-    private var upgradableIDSet: Set<String> { Set(store.pendingUpgrades.map(\.id)) }
 
     private var filteredInstances: [ManagedInstance] {
         let bySidebar = store.instances.filter { item in
@@ -81,7 +80,7 @@ struct MainView: View {
             case .running: return item.running
             case .activeTasks: return item.running && store.activity(for: item).state.isActiveTask
             case .unauthenticated: return !store.account(for: item).isLoggedIn
-            case .upgradable: return upgradableIDSet.contains(item.id)
+            case .upgradable: return store.canUpgrade(item)
             case .account(let key):
                 let acct = store.account(for: item)
                 return acct.isLoggedIn && acct.email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == key
@@ -352,7 +351,7 @@ struct MainView: View {
                             InstanceListRow(
                                 item: item, store: store, appearance: appearance, palette: palette,
                                 isSelected: selectedInstance?.id == item.id,
-                                canUpgrade: store.canUpgrade && upgradableIDSet.contains(item.id),
+                                canUpgrade: store.canUpgrade(item),
                                 onSelect: {
                                     withAnimation(AetherVisual.anim(AetherVisual.quickFade, reduceMotion: reduceMotion, style: appearance.animationStyle)) {
                                         selectedInstanceID = item.id

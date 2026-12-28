@@ -122,14 +122,8 @@ struct InstanceDetailInspector: View {
     private var dupCount: Int { store.duplicateCount(for: item) }
     private var statusColor: Color { palette.statusColor(running: item.running, state: activity.state) }
     private var isActiveTask: Bool { item.running && (activity.state == .runningTask || activity.state == .needsAttention) }
-    private var canUpgradeInstance: Bool {
-        !item.isOriginal && store.canUpgrade && !store.sourceVersion.isEmpty && store.sourceVersion != "—" &&
-        (item.version.compare(store.sourceVersion, options: .numeric) == .orderedAscending || item.needsPatchRefresh)
-    }
-    private var canSyncWithMain: Bool {
-        !item.isOriginal && store.canUpgrade && !store.sourceVersion.isEmpty && store.sourceVersion != "—" &&
-        item.version.compare(store.sourceVersion, options: .numeric) != .orderedDescending
-    }
+    private var canUpgradeInstance: Bool { store.canUpgrade(item) }
+    private var canSyncWithMain: Bool { store.canSyncWithMain(item) }
 
     private var heroWash: LinearGradient {
         LinearGradient(
@@ -469,10 +463,7 @@ struct InstanceGalleryCard: View {
     private var dupCount: Int { store.duplicateCount(for: item) }
     private var statusColor: Color { palette.statusColor(running: item.running, state: activity.state) }
     private var isActiveTask: Bool { item.running && (activity.state == .runningTask || activity.state == .needsAttention) }
-    private var canUpgrade: Bool {
-        !item.isOriginal && store.canUpgrade && !store.sourceVersion.isEmpty && store.sourceVersion != "—" &&
-        (item.version.compare(store.sourceVersion, options: .numeric) == .orderedAscending || item.needsPatchRefresh)
-    }
+    private var canUpgrade: Bool { store.canUpgrade(item) }
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: AetherVisual.compactPanelRadius, style: .continuous)

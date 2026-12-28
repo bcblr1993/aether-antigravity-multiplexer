@@ -87,6 +87,7 @@ final class InstanceStore: ObservableObject {
     private var isScanningTelemetry = false
     private var lastTelemetryScanStartTime: Date?
     private var activeConversationURLs: [String: String] = [:]
+    private var cachedCDPWorkspaces: [String: String] = [:]
     private var standbyTickCount = 0
     private var telemetryTickCount = 0
     private var lastRefreshTime: Date?
@@ -210,14 +211,20 @@ final class InstanceStore: ObservableObject {
     }
 
     var pendingUpgrades: [ManagedInstance] {
-        guard canUpgrade, sourceVersion.first?.isNumber == true else { return [] }
-        return instances.filter {
-            !$0.isOriginal && $0.version.first?.isNumber == true &&
-            ($0.version.compare(sourceVersion, options: .numeric) == .orderedAscending || $0.needsPatchRefresh)
-        }
+        instances.filter { canUpgrade($0) }
     }
 
     var canUpgrade: Bool { sourceCompatibilityMode.canAdapt }
+
+    func canUpgrade(_ item: ManagedInstance) -> Bool {
+        guard !item.isOriginal, canUpgrade, sourceVersion.first?.isNumber == true, item.version.first?.isNumber == true else { return false }
+        return item.version.compare(sourceVersion, options: .numeric) == .orderedAscending || item.needsPatchRefresh
+    }
+
+    func canSyncWithMain(_ item: ManagedInstance) -> Bool {
+        guard !item.isOriginal, canUpgrade, sourceVersion.first?.isNumber == true, item.version.first?.isNumber == true else { return false }
+        return item.version.compare(sourceVersion, options: .numeric) != .orderedDescending
+    }
 
     private static func sourceFingerprint(for source: ManagedInstance) -> String {
         let fm = FileManager.default
@@ -557,6 +564,7 @@ final class InstanceStore: ObservableObject {
         let fm = FileManager.default
         let roots = [URL(fileURLWithPath: "/Applications"), fm.homeDirectoryForCurrentUser.appendingPathComponent("Applications")]
         let onScreenPIDs = Self.getOnScreenWindowPIDs()
+        let runningSnapshot = runningApplicationSnapshot()
         var found: [ManagedInstance] = [], seen = Set<String>()
 
         for root in roots {
@@ -569,7 +577,7 @@ final class InstanceStore: ObservableObject {
                 let version = info["CFBundleShortVersionString"] as? String ?? "未知"
                 let name = info["CFBundleDisplayName"] as? String ?? app.deletingPathExtension().lastPathComponent
                 let index = instanceIndex(forName: app.deletingPathExtension().lastPathComponent, bundle: bundle)
-                let runningApp = runningApplication(bundleID: bundle, path: app)
+                let runningApp = runningApplication(bundleID: bundle, path: app, snapshot: runningSnapshot)
                 let patchVer = (info["AetherPatchVersion"] as? NSNumber)?.intValue ?? 0
                 let needsPatchRefresh = (bundle != "com.google.antigravity") && patchVer < Self.requiredPatchVersion
                 found.append(ManagedInstance(id: bundle, name: name, path: app, bundleID: bundle, version: version, index: index,
@@ -585,6 +593,7 @@ final class InstanceStore: ObservableObject {
         taskStartTimes = taskStartTimes.filter { validIDs.contains($0.key) }
         localNetworkVerifiedBundles = localNetworkVerifiedBundles.intersection(validIDs)
         activeConversationURLs = activeConversationURLs.filter { validIDs.contains($0.key) }
+        cachedCDPWorkspaces = cachedCDPWorkspaces.filter { validIDs.contains($0.key) }
         metricHistory = metricHistory.filter { validIDs.contains($0.key) }
         resourceMetrics = resourceMetrics.filter { validIDs.contains($0.key) }
         diskUsages = diskUsages.filter { validIDs.contains($0.key) }
@@ -650,8 +659,9 @@ final class InstanceStore: ObservableObject {
 
     func refreshRunningStates() {
         let onScreenPIDs = Self.getOnScreenWindowPIDs()
+        let runningSnapshot = runningApplicationSnapshot()
         let updated = instances.map { item in
-            let app = runningApplication(bundleID: item.bundleID, path: item.path)
+            let app = runningApplication(bundleID: item.bundleID, path: item.path, snapshot: runningSnapshot)
             return ManagedInstance(id: item.id, name: item.name, path: item.path, bundleID: item.bundleID, version: item.version,
                                    index: item.index, running: app != nil, isHidden: isInstanceCollapsed(app, onScreenPIDs: onScreenPIDs),
                                    needsPatchRefresh: item.needsPatchRefresh)
@@ -712,8 +722,9 @@ final class InstanceStore: ObservableObject {
         for (id, urlStr) in activeConversationURLs {
             if let last = URL(string: urlStr)?.pathComponents.last, !last.isEmpty { knownConvIDs[id] = last }
         }
+        let runningSnapshot = runningApplicationSnapshot()
         let runningPids = Dictionary(uniqueKeysWithValues: snapshot.compactMap { item -> (String, pid_t)? in
-            guard item.running, let app = runningApplication(bundleID: item.bundleID, path: item.path) else { return nil }
+            guard item.running, let app = runningApplication(bundleID: item.bundleID, path: item.path, snapshot: runningSnapshot) else { return nil }
             return (item.id, app.processIdentifier)
         })
         let shouldScanMetrics = isMainWindowVisible || activeTaskCount > 0 || force
@@ -729,8 +740,17 @@ final class InstanceStore: ObservableObject {
             await MainActor.run { [weak self] in
                 guard let self else { return }
                 self.isScanningTelemetry = false
+                let runningIDs = Set(snapshot.filter(\.running).map(\.id))
+                var nextURLs = self.activeConversationURLs.filter { runningIDs.contains($0.key) }
+                var nextWorkspaces = self.cachedCDPWorkspaces.filter { runningIDs.contains($0.key) }
+                for id in cdpMeta.polledIDs {
+                    nextURLs[id] = cdpMeta.urls[id]
+                    nextWorkspaces[id] = cdpMeta.workspaces[id]
+                }
+                self.activeConversationURLs = nextURLs
+                self.cachedCDPWorkspaces = nextWorkspaces
                 var merged = scanned
-                for (id, ws) in cdpMeta.workspaces where !ws.isEmpty { merged[id]?.workspace = ws }
+                for (id, ws) in nextWorkspaces where !ws.isEmpty { merged[id]?.workspace = ws }
                 self.processActivityChanges(newActivities: merged)
                 if self.activities != merged { withAnimation(.easeInOut(duration: 0.2)) { self.activities = merged } }
                 if shouldScanMetrics {
@@ -742,12 +762,12 @@ final class InstanceStore: ObservableObject {
                 }
                 if self.resourceMetrics != metrics { self.resourceMetrics = metrics }
                 if self.accounts != detectedAccounts { self.accounts = detectedAccounts }
-                if self.activeConversationURLs != cdpMeta.urls { self.activeConversationURLs = cdpMeta.urls }
             }
         }
     }
 
-    nonisolated private static func fetchCDPMetadata(for items: [ManagedInstance], frontmostBundleID: String?, telemetryTick: Int) async -> (urls: [String: String], workspaces: [String: String]) {
+    nonisolated private static func fetchCDPMetadata(for items: [ManagedInstance], frontmostBundleID: String?, telemetryTick: Int) async -> (polledIDs: Set<String>, urls: [String: String], workspaces: [String: String]) {
+        var polledIDs = Set<String>()
         var urls: [String: String] = [:], workspaces: [String: String] = [:]
         let collected = await withTaskGroup(of: (String, String?, String?)?.self) { group in
             for item in items where item.running {
@@ -755,6 +775,7 @@ final class InstanceStore: ObservableObject {
                     || (!item.isHidden && telemetryTick % 3 == 0)
                     || (item.isHidden && (telemetryTick == 1 || telemetryTick % 12 == 0))
                 guard shouldPollCDP else { continue }
+                polledIDs.insert(item.id)
                 let portFile = item.userDataURL.appendingPathComponent("DevToolsActivePort")
                 guard let content = try? String(contentsOf: portFile, encoding: .utf8),
                       let port = content.components(separatedBy: .newlines).first.flatMap({ Int($0.trimmingCharacters(in: .whitespacesAndNewlines)) }),
@@ -778,7 +799,7 @@ final class InstanceStore: ObservableObject {
             if let u { urls[id] = u }
             if let ws, !ws.isEmpty { workspaces[id] = ws }
         }
-        return (urls, workspaces)
+        return (polledIDs, urls, workspaces)
     }
 
     // MARK: - Window Control (Strictly Non-Destructive)
@@ -1132,18 +1153,23 @@ final class InstanceStore: ObservableObject {
         }
     }
 
+    nonisolated static func parseProgressLine(_ rawLine: String) -> (progress: Double, message: String)? {
+        let line = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard line.hasPrefix("[PROGRESS:"), let close = line.firstIndex(of: "]") else { return nil }
+        let pctStr = line[line.index(line.startIndex, offsetBy: 10)..<close]
+        guard let pct = Double(pctStr) else { return nil }
+        let msg = line[line.index(after: close)...].trimmingCharacters(in: .whitespaces)
+        return (min(1.0, max(0.0, pct / 100.0)), msg)
+    }
+
     private func processStreamChunk(_ chunk: String) {
         var clean = ""
-        let lines = chunk.components(separatedBy: "\n")
+        let lines = chunk.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n")
         for (i, line) in lines.enumerated() {
-            if line.hasPrefix("[PROGRESS:"), let close = line.firstIndex(of: "]") {
-                let pctStr = line[line.index(line.startIndex, offsetBy: 10)..<close]
-                let msg = line[line.index(after: close)...].trimmingCharacters(in: .whitespaces)
-                if let pct = Double(pctStr) {
-                    withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
-                        operationProgress = min(1.0, max(0.0, pct / 100.0))
-                        if !msg.isEmpty { operationStage = msg }
-                    }
+            if let parsed = Self.parseProgressLine(line) {
+                withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
+                    operationProgress = parsed.progress
+                    if !parsed.message.isEmpty { operationStage = parsed.message }
                 }
             } else {
                 clean += line + (i == lines.count - 1 ? "" : "\n")
@@ -1253,8 +1279,17 @@ final class InstanceStore: ObservableObject {
         return 10_000
     }
 
-    private func runningApplication(bundleID: String, path: URL) -> NSRunningApplication? {
-        let candidates = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).filter { !$0.isTerminated }
+    private func runningApplicationSnapshot() -> [String: [NSRunningApplication]] {
+        var map: [String: [NSRunningApplication]] = [:]
+        for app in NSWorkspace.shared.runningApplications where !app.isTerminated {
+            guard let bid = app.bundleIdentifier, bid == "com.google.antigravity" || bid.hasPrefix("local.antigravity.") else { continue }
+            map[bid, default: []].append(app)
+        }
+        return map
+    }
+
+    private func runningApplication(bundleID: String, path: URL, snapshot: [String: [NSRunningApplication]]? = nil) -> NSRunningApplication? {
+        let candidates = snapshot?[bundleID] ?? NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).filter { !$0.isTerminated }
         guard candidates.count > 1 else { return candidates.first }
         let expected = path.resolvingSymlinksInPath().standardizedFileURL
         return candidates.first { $0.bundleURL?.resolvingSymlinksInPath().standardizedFileURL == expected } ?? candidates.first

@@ -87,4 +87,18 @@ final class UpdateTests: XCTestCase {
         }
         XCTAssertEqual(choices, [.dismiss, .skip, .install])
     }
+
+    func testProgressLineAndDecoder() {
+        let parsed = InstanceStore.parseProgressLine("[PROGRESS:62] 正在验证副本\r")
+        XCTAssertEqual(parsed?.progress, 0.62)
+        XCTAssertEqual(parsed?.message, "正在验证副本")
+        XCTAssertEqual(InstanceStore.parseProgressLine("[PROGRESS:140] done")?.progress, 1.0)
+        XCTAssertNil(InstanceStore.parseProgressLine("normal output line"))
+
+        var decoder = ScriptOutputDecoder()
+        let utf8Bytes = Array("中文进度\n".utf8)
+        XCTAssertEqual(decoder.append(Data(utf8Bytes.prefix(4))), "")
+        XCTAssertEqual(decoder.append(Data(utf8Bytes.dropFirst(4))), "中文进度\n")
+        XCTAssertEqual(decoder.append(Data("tail".utf8), finishing: true), "tail")
+    }
 }

@@ -1,3 +1,10 @@
+## v4.1.0 (Build 410) — 2026-12-28
+
+### CDP 遥测缓存修复、单次进程快照与核心状态去重
+- **修复后台分身 CDP 会话与工作区缓存抖动**：`InstanceStore.fetchCDPMetadata` 按实际轮询集合（`polledIDs`）增量合并 `activeConversationURLs` 与 `cachedCDPWorkspaces`，彻底解决已收起实例在非轮询周期被清空会话 ID 与工作区名称的缺陷，保障 `O(1)` 活跃会话命中稳定性。
+- **单次 `NSWorkspace` 进程快照**：在 `refresh`、`refreshRunningStates` 与 `refreshTelemetry` 中改用单次 `runningApplicationSnapshot()` 批量映射运行实例，将每次轮询的 AppKit 进程查询从 `O(N)` 次缩减为 `1` 次。
+- **升级判定去重与流式进度解析加固**：在 `InstanceStore` 统一沉淀 `canUpgrade(_:)` 与 `canSyncWithMain(_:)` 判定逻辑，移除详情页与网格卡片中的重复版本比较代码；`parseProgressLine(_:)` 规范化 `\r\n` 换行并补充 Swift 单元测试覆盖。
+
 ## v4.0.0 (Build 400) — 2026-12-26
 
 ### 全舰队资源汇总仪表、存储残留巡检与架构里程碑
