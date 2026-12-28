@@ -619,36 +619,21 @@ private struct LiquidGlassChromeModifier: ViewModifier {
     }
 
     @ViewBuilder private func shapeView(_ content: Content, fill: Color, stroke: Color) -> some View {
-        if let cornerRadius {
-            let s = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-            content.background(s.fill(fill)).overlay(s.strokeBorder(stroke, lineWidth: 0.5)).clipShape(s)
-        } else {
-            let s = Capsule(style: .continuous)
-            content.background(s.fill(fill)).overlay(s.strokeBorder(stroke, lineWidth: 0.5)).clipShape(s)
-        }
+        let s = RoundedRectangle(cornerRadius: cornerRadius ?? 999, style: .continuous)
+        content.background(s.fill(fill)).overlay(s.strokeBorder(stroke, lineWidth: 0.5)).clipShape(s)
     }
 
     @available(macOS 26.0, *) @ViewBuilder
     private func nativeGlass(_ content: Content, highContrastStroke: Color?) -> some View {
         let g = { var base: Glass = variant == .clear ? .clear : .regular; if let tint { base = base.tint(tint) }; return interactive ? base.interactive(true) : base }()
-        if let cornerRadius {
-            let s = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-            content.glassEffect(g, in: s).overlay { if let highContrastStroke { s.strokeBorder(highContrastStroke, lineWidth: 0.5) } }
-        } else {
-            let s = Capsule(style: .continuous)
-            content.glassEffect(g, in: s).overlay { if let highContrastStroke { s.strokeBorder(highContrastStroke, lineWidth: 0.5) } }
-        }
+        let s = RoundedRectangle(cornerRadius: cornerRadius ?? 999, style: .continuous)
+        content.glassEffect(g, in: s).overlay { if let highContrastStroke { s.strokeBorder(highContrastStroke, lineWidth: 0.5) } }
     }
 
     @ViewBuilder private func materialFallback(_ content: Content, stroke: Color) -> some View {
         let m: Material = variant == .clear ? .ultraThinMaterial : .regularMaterial
-        if let cornerRadius {
-            let s = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-            content.background(m, in: s).overlay(s.strokeBorder(stroke, lineWidth: 0.5))
-        } else {
-            let s = Capsule(style: .continuous)
-            content.background(m, in: s).overlay(s.strokeBorder(stroke, lineWidth: 0.5))
-        }
+        let s = RoundedRectangle(cornerRadius: cornerRadius ?? 999, style: .continuous)
+        content.background(m, in: s).overlay(s.strokeBorder(stroke, lineWidth: 0.5))
     }
 }
 

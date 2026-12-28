@@ -378,37 +378,15 @@ enum AnimationStyle: String, CaseIterable, Identifiable {
 }
 
 enum SourceCompatibilityMode: Equatable, Sendable {
-    case checking
-    case missingOriginal
-    case verified
-    case dynamicReady(offset: Int?)
-    case incompatible(String)
-
+    case checking, missingOriginal, verified, dynamicReady(offset: Int?), incompatible(String)
     var canAdapt: Bool {
-        switch self {
-        case .verified, .dynamicReady: return true
-        default: return false
-        }
+        if case .verified = self { return true }; if case .dynamicReady = self { return true }; return false
     }
-
     var shortBadge: String {
-        switch self {
-        case .checking: return "检测中"
-        case .missingOriginal: return "缺少原版"
-        case .verified: return "已验证"
-        case .dynamicReady: return "自动适配"
-        case .incompatible: return "不兼容"
-        }
+        switch self { case .checking: return "检测中"; case .missingOriginal: return "缺少原版"; case .verified: return "已验证"; case .dynamicReady: return "自动适配"; case .incompatible: return "不兼容" }
     }
-
     var statusLabel: String {
-        switch self {
-        case .checking: return "正在检测主实例"
-        case .missingOriginal: return "需要官方原版"
-        case .verified: return "已验证本机版本"
-        case .dynamicReady: return "动态适配就绪"
-        case .incompatible: return "结构不兼容"
-        }
+        switch self { case .checking: return "正在检测主实例"; case .missingOriginal: return "需要官方原版"; case .verified: return "已验证本机版本"; case .dynamicReady: return "动态适配就绪"; case .incompatible: return "结构不兼容" }
     }
 }
 
@@ -439,28 +417,12 @@ enum SidebarDestination: Hashable {
 enum TaskRunState: Equatable, Sendable {
     case stopped, idle, runningTask, stalled, needsAttention, error
     var label: String {
-        switch self {
-        case .stopped: return "未启动"
-        case .idle: return "空闲就绪"
-        case .runningTask: return "任务执行中"
-        case .stalled: return "疑似挂起"
-        case .needsAttention: return "等待确认"
-        case .error: return "任务异常"
-        }
+        switch self { case .stopped: return "未启动"; case .idle: return "空闲就绪"; case .runningTask: return "任务执行中"; case .stalled: return "疑似挂起"; case .needsAttention: return "等待确认"; case .error: return "任务异常" }
     }
     var symbol: String {
-        switch self {
-        case .stopped: return "poweroff"
-        case .idle: return "checkmark.circle.fill"
-        case .runningTask: return "bolt.horizontal.circle.fill"
-        case .stalled: return "clock.badge.exclamationmark.fill"
-        case .needsAttention: return "bell.badge.fill"
-        case .error: return "exclamationmark.triangle.fill"
-        }
+        switch self { case .stopped: return "poweroff"; case .idle: return "checkmark.circle.fill"; case .runningTask: return "bolt.horizontal.circle.fill"; case .stalled: return "clock.badge.exclamationmark.fill"; case .needsAttention: return "bell.badge.fill"; case .error: return "exclamationmark.triangle.fill" }
     }
-    var isActiveTask: Bool {
-        self == .runningTask || self == .stalled || self == .needsAttention
-    }
+    var isActiveTask: Bool { self == .runningTask || self == .stalled || self == .needsAttention }
     var sortPriority: Int {
         switch self { case .needsAttention: return 5; case .error: return 4; case .stalled: return 3; case .runningTask: return 2; case .idle: return 1; case .stopped: return 0 }
     }
@@ -530,27 +492,9 @@ struct InstanceResourceMetric: Equatable, Sendable {
 }
 
 struct ManagedInstance: Identifiable, Hashable, Sendable {
-    let id: String
-    let name: String
-    let path: URL
-    let bundleID: String
-    let version: String
-    let index: Int
-    let running: Bool
-    let isHidden: Bool
-    let needsPatchRefresh: Bool
-
-    init(id: String, name: String, path: URL, bundleID: String, version: String, index: Int, running: Bool, isHidden: Bool, needsPatchRefresh: Bool = false) {
-        self.id = id
-        self.name = name
-        self.path = path
-        self.bundleID = bundleID
-        self.version = version
-        self.index = index
-        self.running = running
-        self.isHidden = isHidden
-        self.needsPatchRefresh = needsPatchRefresh
-    }
+    let id: String, name: String, path: URL, bundleID: String, version: String
+    let index: Int, running: Bool, isHidden: Bool
+    var needsPatchRefresh: Bool = false
 
     var isOriginal: Bool { bundleID == "com.google.antigravity" }
     var badgeLabel: String { isOriginal ? "MAIN 01" : String(format: "#%02d", index) }

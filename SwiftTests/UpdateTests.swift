@@ -110,4 +110,15 @@ final class UpdateTests: XCTestCase {
         XCTAssertGreaterThan(TaskRunState.idle.sortPriority, TaskRunState.stopped.sortPriority)
         XCTAssertEqual(InstanceSortOrder.allCases.count, 5)
     }
+
+    func testLogAnalyzerParsing() {
+        let mainErr = InstanceLogAnalyzer.parseMainLine("[2026-12-28 10:00:01] [error] Failed to proxy request", id: 1)
+        XCTAssertEqual(mainErr.level, .error)
+        XCTAssertEqual(mainErr.timestamp, "2026-12-28 10:00:01")
+        XCTAssertEqual(mainErr.message, "Failed to proxy request")
+
+        let lsWarn = InstanceLogAnalyzer.parseServerLine("ERROR: logging before google.Init: W1228 10:01:02.123456 999 auth.go:42] token source missing", id: 2)
+        XCTAssertEqual(lsWarn.level, .warning)
+        XCTAssertEqual(lsWarn.message, "token source missing")
+    }
 }
