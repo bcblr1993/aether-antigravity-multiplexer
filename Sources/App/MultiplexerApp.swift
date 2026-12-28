@@ -81,7 +81,9 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         menu.removeAllItems()
         guard let store else { return }
 
-        let header = NSMenuItem(title: "实例列表 (\(store.runningCount) / \(store.instances.count) 运行中)", action: nil, keyEquivalent: "")
+        let memPart = store.totalRunningRssBytes > 0 ? " · \(store.totalRunningMemoryLabel)" : ""
+        let taskPart = store.activeTaskCount > 0 ? " · \(store.activeTaskCount) 任务" : ""
+        let header = NSMenuItem(title: "实例列表 (\(store.runningCount)/\(store.instances.count) 运行\(taskPart)\(memPart))", action: nil, keyEquivalent: "")
         header.isEnabled = false
         menu.addItem(header)
 
@@ -96,6 +98,10 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         }
 
         menu.addItem(.separator())
+        menu.addItem(makeItem(title: "新建分身实例…", action: #selector(createInstanceAction)))
+        if !store.pendingUpgrades.isEmpty && store.canUpgrade {
+            menu.addItem(makeItem(title: "一键升级全部 (\(store.pendingUpgrades.count))…", action: #selector(upgradeAllAction)))
+        }
         menu.addItem(makeItem(title: "收起全部窗口 (⌥0)", action: #selector(collapseAllAction)))
         if store.runningCloneCount > 0 {
             menu.addItem(makeItem(title: "安全退出所有分身 (\(store.runningCloneCount))", action: #selector(quitAllClonesAction)))
@@ -150,6 +156,14 @@ final class StatusBarController: NSObject, NSMenuDelegate {
 
     @objc func collapseAllAction() { store?.collapseAllToMonitorWall() }
     @objc func quitAllClonesAction() { store?.quitAllClones() }
+    @objc func createInstanceAction() {
+        openMainWindowAction()
+        NotificationCenter.default.post(name: .openCreateInstanceRequested, object: nil)
+    }
+    @objc func upgradeAllAction() {
+        openMainWindowAction()
+        NotificationCenter.default.post(name: .openUpgradeAllRequested, object: nil)
+    }
 
     @objc func openMainWindowAction() {
         if AppearanceStore.shared.isMiniMode { AppearanceStore.shared.isMiniMode = false }

@@ -65,7 +65,7 @@ struct MainView: View {
     @State private var consoleExpanded = true
     @State private var autoCheckUpdates = true
 
-    private var appVersion: String { Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "4.5.0" }
+    private var appVersion: String { Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "4.6.0" }
     private var isModalPresented: Bool {
         showSettingsSheet || showCreateSheet || upgradeRequest != nil || pendingClear != nil || pendingDestroy != nil || inspectingLogs != nil
     }
@@ -166,6 +166,11 @@ struct MainView: View {
         .onReceive(NotificationCenter.default.publisher(for: .openCreateInstanceRequested)) { _ in
             if appearance.isMiniMode { StatusBarController.shared.openMainWindowAction() }
             showCreateSheet = true
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .openUpgradeAllRequested)) { _ in
+            guard !store.pendingUpgrades.isEmpty, store.canUpgrade else { return }
+            if appearance.isMiniMode { StatusBarController.shared.openMainWindowAction() }
+            upgradeRequest = UpgradeRequest(instances: store.pendingUpgrades, force: false)
         }
         .onReceive(NotificationCenter.default.publisher(for: .openSettingsRequested)) { _ in
             if appearance.isMiniMode { StatusBarController.shared.openMainWindowAction() }

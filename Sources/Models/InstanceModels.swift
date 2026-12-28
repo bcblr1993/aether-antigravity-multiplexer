@@ -549,4 +549,5 @@ extension Notification.Name {
     static let selectPreviousInstanceRequested = Notification.Name("selectPreviousInstanceRequested")
     static let selectNextInstanceRequested = Notification.Name("selectNextInstanceRequested")
     static let openSelectedInstanceRequested = Notification.Name("openSelectedInstanceRequested")
+    static let openUpgradeAllRequested = Notification.Name("openUpgradeAllRequested")
 }

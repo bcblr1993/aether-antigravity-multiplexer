@@ -63,7 +63,8 @@ final class MiniDialState: ObservableObject {
             try? await Task.sleep(nanoseconds: 50_000_000)
             guard !Task.isCancelled, let self else { return }
             self.hoverInTask = nil
-            withAnimation(.spring(response: 0.28, dampingFraction: 0.72)) { self.isExpanded = true }
+            let reduce = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+            withAnimation(reduce ? nil : .spring(response: 0.28, dampingFraction: 0.72)) { self.isExpanded = true }
         }
     }
 
@@ -74,16 +75,17 @@ final class MiniDialState: ObservableObject {
         hoverInTask?.cancel(); hoverInTask = nil
         guard isExpanded, !isDragging else { return }
         hoverOutTask?.cancel()
+        let reduce = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         if immediate {
             hoverOutTask = nil; hoveredID = nil
-            withAnimation(.easeInOut(duration: 0.17)) { isExpanded = false }
+            withAnimation(reduce ? nil : .easeInOut(duration: 0.17)) { isExpanded = false }
             return
         }
         hoverOutTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: 220_000_000)
             guard !Task.isCancelled, let self, !self.isDragging else { return }
             self.hoverOutTask = nil; self.hoveredID = nil
-            withAnimation(.easeInOut(duration: 0.17)) { self.isExpanded = false }
+            withAnimation(reduce ? nil : .easeInOut(duration: 0.17)) { self.isExpanded = false }
         }
     }
 }
@@ -273,14 +275,15 @@ struct MiniSwitcherView: View {
                 let rad = mid * .pi / 180.0
                 let isHov = dialState.hoveredID == item.id
                 let isAct = store.activeInstanceBundleID == item.bundleID && item.running && !item.isHidden
-                let statusCol = palette.statusColor(running: item.running, state: store.activity(for: item).state)
+                let actState = store.activity(for: item).state
+                let statusCol = palette.statusColor(running: item.running, state: actState)
                 ZStack {
                     RadialWedgeShape(innerRadius: 50, outerRadius: 132, startDeg: s, endDeg: e)
                         .fill(isHov ? palette.accentPrimary.opacity(0.42) : (isAct ? palette.accentPrimary.opacity(0.20) : palette.panelFill.opacity(0.92)))
                         .overlay(RadialWedgeShape(innerRadius: 50, outerRadius: 132, startDeg: s, endDeg: e)
                             .fill(LinearGradient(colors: [Color.white.opacity(isHov ? 0.22 : 0.10), .clear], startPoint: .topLeading, endPoint: .bottomTrailing)))
                         .overlay(RadialWedgeShape(innerRadius: 50, outerRadius: 132, startDeg: s, endDeg: e)
-                            .stroke(isHov ? palette.accentPrimary : (isAct ? statusCol : palette.hairline), lineWidth: isHov ? 1.5 : 0.8))
+                            .stroke(isHov ? palette.accentPrimary : ((isAct || (item.running && actState.isActiveTask)) ? statusCol : palette.hairline), lineWidth: (isHov || (item.running && actState.isActiveTask)) ? 1.5 : 0.8))
                     Text(String(format: "#%02d", item.index)).font(.system(size: 11.5, weight: (isHov || isAct) ? .bold : .medium, design: .monospaced)).monospacedDigit()
                         .foregroundStyle(palette.primaryText).offset(x: CGFloat(cos(rad)) * 91, y: CGFloat(sin(rad)) * 91)
                     Circle().fill(statusCol).frame(width: 6.5, height: 6.5).offset(x: CGFloat(cos(rad)) * 116, y: CGFloat(sin(rad)) * 116)
@@ -367,7 +370,14 @@ struct MiniSwitcherView: View {
         })
         .contextMenu {
             Button("展开完整窗口 (⌘⇧M)") { appearance.isMiniMode = false; StatusBarController.shared.openMainWindowAction() }
+            Button("新建分身实例…") {
+                appearance.isMiniMode = false; StatusBarController.shared.openMainWindowAction()
+                NotificationCenter.default.post(name: .openCreateInstanceRequested, object: nil)
+            }
             Button("收起全部窗口 (⌥0)") { store.collapseAllToMonitorWall() }
+            if store.runningCloneCount > 0 {
+                Button("安全退出所有分身 (\(store.runningCloneCount))") { store.quitAllClones() }
+            }
             Divider()
             Button(appearance.miniAlwaysOnTop ? "取消置顶悬浮" : "置顶悬浮") { appearance.miniAlwaysOnTop.toggle() }
             Button("重置圆环位置") { MiniDialPanelController.shared.resetPosition() }
