@@ -180,12 +180,19 @@ struct InstanceDetailInspector: View {
                                 }
                             } else {
                                 HStack(spacing: 8) {
-                                    Text(store.displayTitle(for: item)).font(.system(size: 20, weight: .semibold)).foregroundStyle(palette.primaryText).lineLimit(1).help(store.displayTitle(for: item))
+                                    Text(store.displayTitle(for: item)).font(.system(size: 20, weight: .semibold)).foregroundStyle(palette.primaryText).lineLimit(1)
+                                        .help("\(store.displayTitle(for: item))（双击重命名）")
+                                        .onTapGesture(count: 2) { aliasDraft = store.alias(for: item); isEditingAlias = true; DispatchQueue.main.async { aliasFocused = true } }
                                     Text(item.running ? (item.isHidden ? "\(activity.state.label) · 已收起" : activity.state.label) : "未启动")
                                         .font(.system(size: 10.5, weight: .medium))
                                         .foregroundStyle(statusColor)
                                         .padding(.horizontal, 7).frame(height: 19)
                                         .background(statusColor.opacity(0.12), in: RoundedRectangle(cornerRadius: AetherVisual.badgeRadius, style: .continuous))
+                                    if store.globalHotkeysEnabled && item.index <= 9 {
+                                        Text("⌥\(item.index)").font(.system(size: 10, weight: .semibold, design: .monospaced)).monospacedDigit()
+                                            .foregroundStyle(palette.secondaryText).padding(.horizontal, 6).frame(height: 19)
+                                            .background(palette.instrumentChipTrack, in: RoundedRectangle(cornerRadius: AetherVisual.badgeRadius, style: .continuous))
+                                    }
                                     Spacer(minLength: 0)
                                     Button("重命名") { aliasDraft = store.alias(for: item); isEditingAlias = true; DispatchQueue.main.async { aliasFocused = true } }
                                         .buttonStyle(AppleButtonStyle(palette: palette, tone: .secondary, compact: true))
@@ -222,16 +229,21 @@ struct InstanceDetailInspector: View {
         let hasSample = !samples.isEmpty
         let total = diskUsage.totalDataBytes
         let share = Int((Double(diskUsage.profileBytes) * 100 / Double(max(1, total))).rounded())
+        let cpuPeak = samples.map(\.cpuPercent).max() ?? 0
+        let rssPeak = samples.map(\.rssBytes).max() ?? 0
+        let cpuDetail = !item.running ? (item.isOriginal ? "官方主实例" : "独立副本")
+            : (!hasSample ? "等待采样" : (samples.count > 1 && cpuPeak >= 1.0 ? "\(metric.processCount) 进程 · 峰值 \(String(format: "%.1f%%", cpuPeak))" : "\(metric.processCount) 个进程"))
+        let memDetail = !item.running ? "最近任务记录"
+            : (samples.count > 1 && rssPeak > 0 ? "常驻 RSS · 峰值 \(InstanceDiskUsage.formatBytes(rssPeak))" : "常驻内存 RSS")
         return GroupedInsetCard(palette: palette, cornerRadius: AetherVisual.panelRadius) {
             HStack(spacing: 0) {
                 telemetryColumn(item.running ? "cpu" : "shippingbox", item.running ? "CPU 占用" : "实例版本",
-                    item.running ? (hasSample ? metric.cpuLabel : "—") : "v\(item.version)",
-                    item.running ? (hasSample ? "\(metric.processCount) 个进程" : "等待采样") : (item.isOriginal ? "官方主实例" : "独立副本"),
+                    item.running ? (hasSample ? metric.cpuLabel : "—") : "v\(item.version)", cpuDetail,
                     samples: samples.map(\.cpuPercent))
                 Rectangle().fill(palette.hairline).frame(width: 0.5).padding(.vertical, 14)
                 telemetryColumn(item.running ? "memorychip" : "clock", item.running ? "内存占用" : "上次活跃",
                     item.running ? (hasSample ? metric.memoryLabel : "—") : (activity.lastUpdatedLabel.isEmpty ? "未运行" : activity.lastUpdatedLabel),
-                    item.running ? "常驻内存 RSS" : "最近任务记录", samples: samples.map { Double($0.rssBytes) })
+                    memDetail, samples: samples.map { Double($0.rssBytes) })
                 Rectangle().fill(palette.hairline).frame(width: 0.5).padding(.vertical, 14)
                 telemetryColumn("internaldrive", "数据占用", diskUsage.formattedTotalData,
                     total > 0 ? "资料 \(share)% · 缓存 \(100 - share)%" : "暂无数据")
@@ -285,6 +297,10 @@ struct InstanceDetailInspector: View {
             line.move(to: CGPoint(x: 0, y: bottom))
             line.addLine(to: CGPoint(x: size.width, y: bottom))
             context.stroke(line, with: .color(palette.hairline), lineWidth: 0.5)
+            let midY = 3 + (bottom - 3) * 0.5
+            var midLine = Path()
+            midLine.move(to: CGPoint(x: 0, y: midY)); midLine.addLine(to: CGPoint(x: size.width, y: midY))
+            context.stroke(midLine, with: .color(palette.hairline.opacity(0.7)), style: StrokeStyle(lineWidth: 0.5, dash: [2, 3]))
             guard !samples.isEmpty else { return }
             line = Path()
             let step = (end - 3) / CGFloat(max(1, samples.count - 1))
@@ -372,6 +388,15 @@ struct InstanceDetailInspector: View {
                 }
                 AetherInstrumentHairline(color: palette.hairline, horizontalInset: 16)
                 formRow("OAuth 回调协议") { Text("\(item.callbackScheme)://").font(.system(size: 12.5, design: .monospaced)).foregroundStyle(palette.secondaryText) }
+                AetherInstrumentHairline(color: palette.hairline, horizontalInset: 16)
+                formRow("Bundle Identifier") {
+                    HStack(spacing: 8) {
+                        Text(item.bundleID).font(.system(size: 12, design: .monospaced)).foregroundStyle(palette.secondaryText).lineLimit(1).truncationMode(.middle)
+                        AetherCopyButton(title: "复制", copiedTitle: "已复制", palette: palette) {
+                            NSPasteboard.general.clearContents(); NSPasteboard.general.setString(item.bundleID, forType: .string)
+                        }
+                    }
+                }
                 if store.globalHotkeysEnabled && item.index <= 9 {
                     AetherInstrumentHairline(color: palette.hairline, horizontalInset: 16)
                     formRow("全局切换快捷键") {
@@ -426,13 +451,21 @@ struct InstanceDetailInspector: View {
                 if !item.isOriginal {
                     AetherInstrumentHairline(color: palette.hairline, horizontalInset: 16)
                     HStack {
-                        Button(action: onClearWorkspace) { Text("清空独立工作空间…").font(.system(size: 12.5, weight: .medium)).foregroundStyle(palette.sysOrange) }
-                            .buttonStyle(.plain).disabled(item.running || store.busy).opacity((item.running || store.busy) ? 0.45 : 1)
+                        Button(action: onClearWorkspace) {
+                            Label("清空独立工作空间…", systemImage: "eraser").font(.system(size: 12, weight: .medium)).foregroundStyle(palette.sysOrange)
+                                .padding(.horizontal, 9).frame(height: 26)
+                                .background(palette.sysOrange.opacity(0.10), in: RoundedRectangle(cornerRadius: AetherVisual.controlRadius, style: .continuous))
+                        }
+                        .buttonStyle(AetherPressableButtonStyle()).disabled(item.running || store.busy).opacity((item.running || store.busy) ? 0.45 : 1)
                         Spacer()
-                        Button(action: onDestroy) { Text("销毁此实例…").font(.system(size: 12.5, weight: .medium)).foregroundStyle(palette.sysRed) }
-                            .buttonStyle(.plain).disabled(item.running || store.busy).opacity((item.running || store.busy) ? 0.45 : 1)
+                        Button(action: onDestroy) {
+                            Label("销毁此实例…", systemImage: "trash").font(.system(size: 12, weight: .medium)).foregroundStyle(palette.sysRed)
+                                .padding(.horizontal, 9).frame(height: 26)
+                                .background(palette.sysRed.opacity(0.10), in: RoundedRectangle(cornerRadius: AetherVisual.controlRadius, style: .continuous))
+                        }
+                        .buttonStyle(AetherPressableButtonStyle()).disabled(item.running || store.busy).opacity((item.running || store.busy) ? 0.45 : 1)
                     }
-                    .padding(.horizontal, 16).padding(.vertical, 11)
+                    .padding(.horizontal, 16).padding(.vertical, 10)
                 }
             }
         }
@@ -492,6 +525,9 @@ struct InstanceGalleryCard: View {
                 }
             }
             Text(activity.currentAction).font(.system(size: 12)).foregroundStyle(palette.secondaryText).lineLimit(2).frame(maxWidth: .infinity, minHeight: 32, alignment: .topLeading)
+            if item.running && activity.state == .runningTask {
+                AgentActivityBar(palette: palette, animationStyle: appearance.animationStyle, active: true, height: 3)
+            }
             AetherInstrumentHairline(color: palette.hairline)
             HStack {
                 Text(item.running ? "\(metric.cpuLabel) · \(metric.memoryLabel)" : "v\(item.version) · \(diskUsage.formattedTotalData)")
@@ -506,7 +542,10 @@ struct InstanceGalleryCard: View {
         }
         .padding(14)
         .background(isHovered ? palette.panelHoverFill : palette.panelFill, in: shape)
-        .overlay(shape.strokeBorder(isHovered ? palette.instrumentChipSelectedStroke : palette.panelRimTop.opacity(0.65), lineWidth: isHovered ? 0.85 : 0.6))
+        .overlay(shape.strokeBorder(
+            isHovered ? palette.instrumentChipSelectedStroke : ((item.running && (activity.state == .needsAttention || activity.state == .stalled || activity.state == .error)) ? statusColor.opacity(0.45) : palette.panelRimTop.opacity(0.65)),
+            lineWidth: isHovered ? 0.85 : 0.65
+        ))
         .contentShape(shape)
         .onTapGesture(count: 2, perform: onOpen)
         .simultaneousGesture(TapGesture(count: 1).onEnded(onInspect))

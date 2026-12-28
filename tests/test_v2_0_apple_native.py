@@ -78,24 +78,24 @@ class TestV200AppleNativeContract(unittest.TestCase):
 
     def test_2_version_info_plist_release_notes_and_build_script(self):
         plist_data = plistlib.loads((ROOT / "Info.plist").read_bytes())
-        self.assertEqual(plist_data.get("CFBundleShortVersionString"), "4.2.0")
-        self.assertEqual(plist_data.get("CFBundleVersion"), "420")
+        self.assertEqual(plist_data.get("CFBundleShortVersionString"), "4.3.0")
+        self.assertEqual(plist_data.get("CFBundleVersion"), "430")
 
         release_notes = (ROOT / "RELEASE_NOTES.md").read_text(encoding="utf-8")
         self.assertTrue(
-            release_notes.lstrip().startswith("## v4.2.0 (Build 420) — 2026-12-28"),
-            "RELEASE_NOTES.md must start with v4.2.0 (Build 420) — 2026-12-28 heading",
+            release_notes.lstrip().startswith("## v4.3.0 (Build 430) — 2026-12-28"),
+            "RELEASE_NOTES.md must start with v4.3.0 (Build 430) — 2026-12-28 heading",
         )
-        for keyword in ("InstanceSortOrder", "ScrollViewReader", "cachedCDPWorkspaces", "runningApplicationSnapshot", "StorageHygieneScanner", "2.43.1", "InstanceLogAnalyzer"):
-            self.assertIn(keyword, release_notes, f"RELEASE_NOTES.md missing key v4.2.0 summary topic: {keyword}")
+        for keyword in ("Bundle Identifier", "AgentActivityBar", "InstanceSortOrder", "cachedCDPWorkspaces", "StorageHygieneScanner", "2.43.1", "InstanceLogAnalyzer"):
+            self.assertIn(keyword, release_notes, f"RELEASE_NOTES.md missing key v4.3.0 summary topic: {keyword}")
 
         main_view = (SOURCES / "Views/MainView.swift").read_text(encoding="utf-8")
         self.assertIn("CFBundleShortVersionString", main_view)
-        self.assertIn('?? "4.2.0"', main_view)
+        self.assertIn('?? "4.3.0"', main_view)
         self.assertIn("tolerance: 0.6", main_view)
         self.assertIn("selectAdjacentInstance", main_view)
         for rel_path, content in read_swift_files().items():
-            self.assertNotIn('?? "4.1.0"', content, f"Stale fallback version 4.1.0 in {rel_path}")
+            self.assertNotIn('?? "4.2.0"', content, f"Stale fallback version 4.2.0 in {rel_path}")
 
         build_sh = (ROOT / "build.sh").read_text(encoding="utf-8")
         self.assertNotIn("manage_backups.py", build_sh)
