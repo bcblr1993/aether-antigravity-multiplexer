@@ -36,6 +36,9 @@ final class InstanceStore: ObservableObject {
     @Published var viewMode: InstanceViewMode {
         didSet { UserDefaults.standard.set(viewMode.rawValue, forKey: "instanceViewMode") }
     }
+    @Published var sortOrder: InstanceSortOrder {
+        didSet { UserDefaults.standard.set(sortOrder.rawValue, forKey: "instanceSortOrder") }
+    }
     @Published var maskAccountEmails: Bool {
         didSet { UserDefaults.standard.set(maskAccountEmails, forKey: "maskAccountEmails") }
     }
@@ -133,6 +136,7 @@ final class InstanceStore: ObservableObject {
         }
 
         self.viewMode = InstanceViewMode(rawValue: defaults.string(forKey: "instanceViewMode") ?? "") ?? .split
+        self.sortOrder = InstanceSortOrder(rawValue: defaults.string(forKey: "instanceSortOrder") ?? "") ?? .index
         if let rawCache = defaults.dictionary(forKey: Self.sourceProbeCacheKey) as? [String: [String: Any]] {
             self.sourceProbeCache = rawCache
         }
@@ -212,6 +216,32 @@ final class InstanceStore: ObservableObject {
 
     var pendingUpgrades: [ManagedInstance] {
         instances.filter { canUpgrade($0) }
+    }
+
+    func sortedInstances(_ list: [ManagedInstance]) -> [ManagedInstance] {
+        guard sortOrder != .index else { return list }
+        return list.sorted { a, b in
+            let tieBreak = { a.isOriginal != b.isOriginal ? a.isOriginal : a.index < b.index }
+            switch sortOrder {
+            case .index: return tieBreak()
+            case .activity:
+                let pa = a.running ? activity(for: a).state.sortPriority : -1
+                let pb = b.running ? activity(for: b).state.sortPriority : -1
+                return pa != pb ? pa > pb : tieBreak()
+            case .cpu:
+                let ca = a.running ? metric(for: a).cpuPercent : -1
+                let cb = b.running ? metric(for: b).cpuPercent : -1
+                return abs(ca - cb) > 0.05 ? ca > cb : tieBreak()
+            case .memory:
+                let ma = a.running ? metric(for: a).rssBytes : -1
+                let mb = b.running ? metric(for: b).rssBytes : -1
+                return ma != mb ? ma > mb : tieBreak()
+            case .disk:
+                let da = diskUsage(for: a).totalDataBytes
+                let db = diskUsage(for: b).totalDataBytes
+                return da != db ? da > db : tieBreak()
+            }
+        }
     }
 
     var canUpgrade: Bool { sourceCompatibilityMode.canAdapt }

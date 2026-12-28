@@ -1,6 +1,20 @@
 import AppKit
 import SwiftUI
 
+private let aetherNoLayerActions: [String: CAAction] = [
+    "backgroundColor": NSNull(), "bounds": NSNull(), "position": NSNull(), "hidden": NSNull(),
+    "colors": NSNull(), "locations": NSNull(), "startPoint": NSNull(), "endPoint": NSNull(),
+    "path": NSNull(), "strokeColor": NSNull(), "opacity": NSNull(), "transform": NSNull(),
+]
+
+private func makeLoopAnimation(_ keyPath: String, from: Any, to: Any, duration: CFTimeInterval, offset: CFTimeInterval = 0) -> CABasicAnimation {
+    let anim = CABasicAnimation(keyPath: keyPath)
+    anim.fromValue = from; anim.toValue = to; anim.duration = duration; anim.timeOffset = offset
+    anim.autoreverses = true; anim.repeatCount = .infinity; anim.isRemovedOnCompletion = false
+    anim.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+    return anim
+}
+
 /// Diagonal 28-degree architectural sunbeam polygon ("Light in a Line").
 private struct AetherColorStudySunbeamShape: Shape {
     let waveFrontRatio: Double
@@ -127,29 +141,17 @@ private final class AetherBackdropOpticsNSView: NSView {
 
     override func makeBackingLayer() -> CALayer {
         let root = CALayer()
-        let noAnim: [String: CAAction] = [
-            "backgroundColor": NSNull(), "bounds": NSNull(), "position": NSNull(),
-            "hidden": NSNull(), "colors": NSNull(), "locations": NSNull(),
-            "startPoint": NSNull(), "endPoint": NSNull(), "path": NSNull(),
-            "strokeColor": NSNull(), "opacity": NSNull(), "transform": NSNull(),
-        ]
-        root.actions = noAnim
-        ambientSilkLayer.actions = noAnim
-        beamLayer.actions = noAnim
+        root.actions = aetherNoLayerActions
+        ambientSilkLayer.actions = aetherNoLayerActions
+        beamLayer.actions = aetherNoLayerActions
         root.addSublayer(ambientSilkLayer)
         root.addSublayer(beamLayer)
-
-        var ribs: [CAShapeLayer] = []
-        ribs.reserveCapacity(7)
-        for idx in 0..<7 {
+        ribLayers = (0..<7).map { idx in
             let rib = CAShapeLayer()
-            rib.fillColor = nil
-            rib.lineWidth = idx == 3 ? 1.15 : 0.75
-            rib.actions = noAnim
+            rib.fillColor = nil; rib.lineWidth = idx == 3 ? 1.15 : 0.75; rib.actions = aetherNoLayerActions
             root.addSublayer(rib)
-            ribs.append(rib)
+            return rib
         }
-        ribLayers = ribs
         return root
     }
 
@@ -308,73 +310,15 @@ private final class AetherBackdropOpticsNSView: NSView {
         guard sig != motionActiveSignature || beamLayer.animation(forKey: "livingBeamStart") == nil else { return }
         motionActiveSignature = sig
 
-        let ease = CAMediaTimingFunction(name: .easeInEaseOut)
-
-        let beamStartAnim = CABasicAnimation(keyPath: "startPoint")
-        beamStartAnim.fromValue = CGPoint(x: max(0.0, beamStart.x - 0.08), y: beamStart.y)
-        beamStartAnim.toValue = CGPoint(x: min(1.0, beamStart.x + 0.08), y: beamStart.y)
-        beamStartAnim.duration = 11.5
-        beamStartAnim.autoreverses = true
-        beamStartAnim.repeatCount = .infinity
-        beamStartAnim.isRemovedOnCompletion = false
-        beamStartAnim.timingFunction = ease
-
-        let beamEndAnim = CABasicAnimation(keyPath: "endPoint")
-        beamEndAnim.fromValue = CGPoint(x: max(0.0, beamEnd.x - 0.08), y: beamEnd.y)
-        beamEndAnim.toValue = CGPoint(x: min(1.0, beamEnd.x + 0.08), y: beamEnd.y)
-        beamEndAnim.duration = 11.5
-        beamEndAnim.autoreverses = true
-        beamEndAnim.repeatCount = .infinity
-        beamEndAnim.isRemovedOnCompletion = false
-        beamEndAnim.timingFunction = ease
-
-        let beamBreath = CABasicAnimation(keyPath: "opacity")
-        beamBreath.fromValue = 0.76
-        beamBreath.toValue = 1.0
-        beamBreath.duration = 7.2
-        beamBreath.autoreverses = true
-        beamBreath.repeatCount = .infinity
-        beamBreath.isRemovedOnCompletion = false
-        beamBreath.timingFunction = ease
-
-        beamLayer.add(beamStartAnim, forKey: "livingBeamStart")
-        beamLayer.add(beamEndAnim, forKey: "livingBeamEnd")
-        beamLayer.add(beamBreath, forKey: "livingBeamBreath")
-
-        let silkDrift = CABasicAnimation(keyPath: "startPoint")
-        silkDrift.fromValue = CGPoint(x: min(1.0, silkStart.x + 0.10), y: silkStart.y)
-        silkDrift.toValue = CGPoint(x: max(0.0, silkStart.x - 0.10), y: silkStart.y)
-        silkDrift.duration = 15.5
-        silkDrift.autoreverses = true
-        silkDrift.repeatCount = .infinity
-        silkDrift.isRemovedOnCompletion = false
-        silkDrift.timingFunction = ease
-        ambientSilkLayer.add(silkDrift, forKey: "livingSilkDrift")
+        beamLayer.add(makeLoopAnimation("startPoint", from: CGPoint(x: max(0.0, beamStart.x - 0.08), y: beamStart.y), to: CGPoint(x: min(1.0, beamStart.x + 0.08), y: beamStart.y), duration: 11.5), forKey: "livingBeamStart")
+        beamLayer.add(makeLoopAnimation("endPoint", from: CGPoint(x: max(0.0, beamEnd.x - 0.08), y: beamEnd.y), to: CGPoint(x: min(1.0, beamEnd.x + 0.08), y: beamEnd.y), duration: 11.5), forKey: "livingBeamEnd")
+        beamLayer.add(makeLoopAnimation("opacity", from: 0.76, to: 1.0, duration: 7.2), forKey: "livingBeamBreath")
+        ambientSilkLayer.add(makeLoopAnimation("startPoint", from: CGPoint(x: min(1.0, silkStart.x + 0.10), y: silkStart.y), to: CGPoint(x: max(0.0, silkStart.x - 0.10), y: silkStart.y), duration: 15.5), forKey: "livingSilkDrift")
 
         for (idx, rib) in ribLayers.enumerated() {
-            let driftAmp = CGFloat(14.0 + Double(idx % 3) * 4.5)
-            let ribDrift = CABasicAnimation(keyPath: "transform.translation.x")
-            ribDrift.fromValue = -driftAmp
-            ribDrift.toValue = driftAmp
-            ribDrift.duration = 8.6 + Double(idx) * 0.72
-            ribDrift.timeOffset = Double(idx) * 1.1
-            ribDrift.autoreverses = true
-            ribDrift.repeatCount = .infinity
-            ribDrift.isRemovedOnCompletion = false
-            ribDrift.timingFunction = ease
-
-            let ribShimmer = CABasicAnimation(keyPath: "opacity")
-            ribShimmer.fromValue = 0.68
-            ribShimmer.toValue = 1.0
-            ribShimmer.duration = 5.8 + Double(idx) * 0.55
-            ribShimmer.timeOffset = Double(idx) * 0.85
-            ribShimmer.autoreverses = true
-            ribShimmer.repeatCount = .infinity
-            ribShimmer.isRemovedOnCompletion = false
-            ribShimmer.timingFunction = ease
-
-            rib.add(ribDrift, forKey: "livingRibDrift")
-            rib.add(ribShimmer, forKey: "livingRibShimmer")
+            let amp = CGFloat(14.0 + Double(idx % 3) * 4.5)
+            rib.add(makeLoopAnimation("transform.translation.x", from: -amp, to: amp, duration: 8.6 + Double(idx) * 0.72, offset: Double(idx) * 1.1), forKey: "livingRibDrift")
+            rib.add(makeLoopAnimation("opacity", from: 0.68, to: 1.0, duration: 5.8 + Double(idx) * 0.55, offset: Double(idx) * 0.85), forKey: "livingRibShimmer")
         }
     }
 }
@@ -424,27 +368,15 @@ private final class AetherLivingCausticNSView: NSView {
 
     override func makeBackingLayer() -> CALayer {
         let root = CALayer()
-        let noAnim: [String: CAAction] = [
-            "bounds": NSNull(), "position": NSNull(), "hidden": NSNull(),
-            "colors": NSNull(), "locations": NSNull(), "startPoint": NSNull(),
-            "endPoint": NSNull(), "path": NSNull(), "strokeColor": NSNull(),
-            "opacity": NSNull(), "transform": NSNull(),
-        ]
-        root.actions = noAnim
-        sheenLayer.actions = noAnim
+        root.actions = aetherNoLayerActions
+        sheenLayer.actions = aetherNoLayerActions
         root.addSublayer(sheenLayer)
-
-        var ribs: [CAShapeLayer] = []
-        ribs.reserveCapacity(5)
-        for idx in 0..<5 {
+        causticRibs = (0..<5).map { idx in
             let rib = CAShapeLayer()
-            rib.fillColor = nil
-            rib.lineWidth = idx == 2 ? 1.35 : 0.85
-            rib.actions = noAnim
+            rib.fillColor = nil; rib.lineWidth = idx == 2 ? 1.35 : 0.85; rib.actions = aetherNoLayerActions
             root.addSublayer(rib)
-            ribs.append(rib)
+            return rib
         }
-        causticRibs = ribs
         return root
     }
 
@@ -526,38 +458,13 @@ private final class AetherLivingCausticNSView: NSView {
         guard sig != animSignature || sheenLayer.animation(forKey: "previewSweepStart") == nil else { return }
         animSignature = sig
 
-        let ease = CAMediaTimingFunction(name: .easeInEaseOut)
-        let sweepStart = CABasicAnimation(keyPath: "startPoint")
-        sweepStart.fromValue = CGPoint(x: max(0.0, sPoint.x - 0.11), y: sPoint.y)
-        sweepStart.toValue = CGPoint(x: min(1.0, sPoint.x + 0.11), y: sPoint.y)
-        sweepStart.duration = 6.4; sweepStart.autoreverses = true; sweepStart.repeatCount = .infinity
-        sweepStart.isRemovedOnCompletion = false; sweepStart.timingFunction = ease
-
-        let sweepEnd = CABasicAnimation(keyPath: "endPoint")
-        sweepEnd.fromValue = CGPoint(x: max(0.0, ePoint.x - 0.11), y: ePoint.y)
-        sweepEnd.toValue = CGPoint(x: min(1.0, ePoint.x + 0.11), y: ePoint.y)
-        sweepEnd.duration = 6.4; sweepEnd.autoreverses = true; sweepEnd.repeatCount = .infinity
-        sweepEnd.isRemovedOnCompletion = false; sweepEnd.timingFunction = ease
-
-        sheenLayer.add(sweepStart, forKey: "previewSweepStart")
-        sheenLayer.add(sweepEnd, forKey: "previewSweepEnd")
+        sheenLayer.add(makeLoopAnimation("startPoint", from: CGPoint(x: max(0.0, sPoint.x - 0.11), y: sPoint.y), to: CGPoint(x: min(1.0, sPoint.x + 0.11), y: sPoint.y), duration: 6.4), forKey: "previewSweepStart")
+        sheenLayer.add(makeLoopAnimation("endPoint", from: CGPoint(x: max(0.0, ePoint.x - 0.11), y: ePoint.y), to: CGPoint(x: min(1.0, ePoint.x + 0.11), y: ePoint.y), duration: 6.4), forKey: "previewSweepEnd")
 
         for (idx, rib) in causticRibs.enumerated() {
             let amp = CGFloat(10.0 + Double(idx % 3) * 4.0)
-            let drift = CABasicAnimation(keyPath: "transform.translation.x")
-            drift.fromValue = -amp; drift.toValue = amp
-            drift.duration = 5.2 + Double(idx) * 0.55; drift.timeOffset = Double(idx) * 0.75
-            drift.autoreverses = true; drift.repeatCount = .infinity
-            drift.isRemovedOnCompletion = false; drift.timingFunction = ease
-
-            let pulse = CABasicAnimation(keyPath: "opacity")
-            pulse.fromValue = 0.45; pulse.toValue = 1.0
-            pulse.duration = 3.8 + Double(idx) * 0.45; pulse.timeOffset = Double(idx) * 0.6
-            pulse.autoreverses = true; pulse.repeatCount = .infinity
-            pulse.isRemovedOnCompletion = false; pulse.timingFunction = ease
-
-            rib.add(drift, forKey: "previewRibDrift")
-            rib.add(pulse, forKey: "previewRibPulse")
+            rib.add(makeLoopAnimation("transform.translation.x", from: -amp, to: amp, duration: 5.2 + Double(idx) * 0.55, offset: Double(idx) * 0.75), forKey: "previewRibDrift")
+            rib.add(makeLoopAnimation("opacity", from: 0.45, to: 1.0, duration: 3.8 + Double(idx) * 0.45, offset: Double(idx) * 0.6), forKey: "previewRibPulse")
         }
     }
 }

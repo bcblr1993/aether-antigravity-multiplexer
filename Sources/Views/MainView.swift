@@ -65,7 +65,7 @@ struct MainView: View {
     @State private var consoleExpanded = true
     @State private var autoCheckUpdates = true
 
-    private var appVersion: String { Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "4.1.0" }
+    private var appVersion: String { Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "4.2.0" }
     private var isModalPresented: Bool {
         showSettingsSheet || showCreateSheet || upgradeRequest != nil || pendingClear != nil || pendingDestroy != nil || inspectingLogs != nil
     }
@@ -88,21 +88,23 @@ struct MainView: View {
             }
         }
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        guard !query.isEmpty else { return bySidebar }
-        return bySidebar.filter { item in
+        let matched = query.isEmpty ? bySidebar : bySidebar.filter { item in
             item.name.lowercased().contains(query) || store.alias(for: item).lowercased().contains(query) ||
             store.displayTitle(for: item).lowercased().contains(query) || store.account(for: item).email.lowercased().contains(query) ||
             store.activity(for: item).workspace.lowercased().contains(query) || item.profile.lowercased().contains(query) ||
             item.badgeLabel.lowercased().contains(query) || String(item.index) == query
         }
+        return store.sortedInstances(matched)
     }
 
-    private var selectedInstance: ManagedInstance? {
-        if let id = selectedInstanceID, let match = filteredInstances.first(where: { $0.id == id }) { return match }
-        return filteredInstances.first
+    private func resolvedSelection(in items: [ManagedInstance]) -> ManagedInstance? {
+        if let id = selectedInstanceID, let match = items.first(where: { $0.id == id }) { return match }
+        return items.first
     }
 
     var body: some View {
+        let visibleInstances = filteredInstances
+        let activeSelection = resolvedSelection(in: visibleInstances)
         HStack(spacing: 0) {
             InstanceSidebarView(
                 store: store, appearance: appearance, palette: palette, appVersion: appVersion, selection: $sidebarSelection,
@@ -114,12 +116,12 @@ struct MainView: View {
                 }
             )
             VStack(spacing: 0) {
-                unifiedToolbar
+                unifiedToolbar(count: visibleInstances.count)
                 AetherInstrumentHairline(color: palette.hairline)
                 ZStack(alignment: .bottom) {
                     Group {
-                        if store.viewMode == .split { splitWorkspace.transition(.opacity) }
-                        else { galleryGridWorkspace.transition(.opacity) }
+                        if store.viewMode == .split { splitWorkspace(items: visibleInstances, selected: activeSelection).transition(.opacity) }
+                        else { galleryGridWorkspace(items: visibleInstances).transition(.opacity) }
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .animation(AetherVisual.anim(AetherVisual.pageFade, reduceMotion: reduceMotion, style: appearance.animationStyle), value: store.viewMode)
@@ -187,7 +189,7 @@ struct MainView: View {
             selectAdjacentInstance(offset: 1)
         }
         .onReceive(NotificationCenter.default.publisher(for: .openSelectedInstanceRequested)) { _ in
-            guard !isModalPresented, let target = selectedInstance else { return }
+            guard !isModalPresented, let target = resolvedSelection(in: filteredInstances) else { return }
             store.open(target)
         }
         .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didLaunchApplicationNotification)) { store.handleWorkspaceNotification($0) }
@@ -223,18 +225,18 @@ struct MainView: View {
         }
     }
 
-    private var unifiedToolbar: some View {
+    private func unifiedToolbar(count: Int) -> some View {
         HStack(spacing: 8) {
             HStack(spacing: 8) {
                 Text(toolbarTitle).font(.system(size: 15, weight: .semibold)).foregroundStyle(palette.primaryText)
                     .lineLimit(1).truncationMode(.middle).help(toolbarTitle)
-                Text("\(filteredInstances.count)").font(.system(size: 11, weight: .medium, design: .monospaced)).monospacedDigit()
+                Text("\(count)").font(.system(size: 11, weight: .medium, design: .monospaced)).monospacedDigit()
                     .foregroundStyle(palette.secondaryText)
                     .padding(.horizontal, 7).frame(height: 20)
                     .background(palette.instrumentChipTrack, in: RoundedRectangle(cornerRadius: AetherVisual.controlRadius, style: .continuous))
                     .fixedSize(horizontal: true, vertical: false)
             }
-            .frame(minWidth: 108, maxWidth: 224, alignment: .leading)
+            .frame(minWidth: 104, maxWidth: 210, alignment: .leading)
 
             Spacer(minLength: 6)
 
@@ -255,13 +257,41 @@ struct MainView: View {
                     }.buttonStyle(.plain)
                 }
             }
-            .padding(.horizontal, 9).frame(minWidth: 130, idealWidth: 180, maxWidth: 220, minHeight: 26, maxHeight: 26)
+            .padding(.horizontal, 9).frame(minWidth: 124, idealWidth: 170, maxWidth: 210, minHeight: 26, maxHeight: 26)
             .background(palette.instrumentChipTrack, in: RoundedRectangle(cornerRadius: AetherVisual.controlRadius, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: AetherVisual.controlRadius, style: .continuous)
                     .strokeBorder(searchFocused ? palette.instrumentChipSelectedStroke : palette.hairline, lineWidth: searchFocused ? 1 : 0.5)
             )
             .layoutPriority(0)
+
+            Menu {
+                ForEach(InstanceSortOrder.allCases) { order in
+                    Button {
+                        withAnimation(AetherVisual.anim(AetherVisual.gentleSpring, reduceMotion: reduceMotion, style: appearance.animationStyle)) {
+                            store.sortOrder = order
+                        }
+                    } label: {
+                        Label(order.title, systemImage: store.sortOrder == order ? "checkmark" : order.symbol)
+                    }
+                }
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "arrow.up.arrow.down").font(.system(size: 10.5))
+                    if store.sortOrder != .index {
+                        Text(store.sortOrder.title).font(.system(size: 11, weight: .medium))
+                    }
+                }
+                .foregroundStyle(store.sortOrder == .index ? palette.secondaryText : palette.primaryText)
+                .padding(.horizontal, 8).frame(height: 26)
+                .background(store.sortOrder == .index ? palette.instrumentChipTrack : palette.instrumentChipSelected,
+                            in: RoundedRectangle(cornerRadius: AetherVisual.controlRadius, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: AetherVisual.controlRadius, style: .continuous)
+                    .strokeBorder(store.sortOrder == .index ? palette.hairline : palette.instrumentChipSelectedStroke, lineWidth: 0.5))
+            }
+            .menuStyle(.borderlessButton)
+            .fixedSize(horizontal: true, vertical: false)
+            .help("排序方式：\(store.sortOrder.title)")
 
             HStack(spacing: 2) {
                 ForEach(InstanceViewMode.allCases) { mode in
@@ -294,6 +324,9 @@ struct MainView: View {
             .fixedSize(horizontal: true, vertical: false)
 
             HStack(spacing: 6) {
+                Button { store.refresh(force: true) } label: { Image(systemName: "arrow.clockwise").font(.system(size: 11)) }
+                    .buttonStyle(AppleButtonStyle(palette: palette, tone: .secondary, compact: true)).help("刷新实例状态 (⌘R)")
+                    .fixedSize(horizontal: true, vertical: false)
                 Button { appearance.isMiniMode = true } label: {
                     HStack(spacing: 4) { Image(systemName: "pip.enter").font(.system(size: 11)); Text("迷你") }
                 }
@@ -341,39 +374,42 @@ struct MainView: View {
         }
     }
 
-    private var splitWorkspace: some View {
+    private func splitWorkspace(items: [ManagedInstance], selected: ManagedInstance?) -> some View {
         HStack(spacing: 0) {
-            ScrollView {
-                if filteredInstances.isEmpty { emptyStateView(compact: true) }
-                else {
-                    LazyVStack(spacing: 4) {
-                        ForEach(filteredInstances) { item in
-                            InstanceListRow(
-                                item: item, store: store, appearance: appearance, palette: palette,
-                                isSelected: selectedInstance?.id == item.id,
-                                canUpgrade: store.canUpgrade(item),
-                                onSelect: {
-                                    withAnimation(AetherVisual.anim(AetherVisual.quickFade, reduceMotion: reduceMotion, style: appearance.animationStyle)) {
-                                        selectedInstanceID = item.id
-                                    }
-                                },
-                                onOpen: {
-                                    store.open(item)
-                                },
-                                onUpgrade: {
-                                    upgradeRequest = UpgradeRequest(instances: [item], force: false)
-                                },
-                                onInspectLogs: {
-                                    inspectingLogs = item
-                                }
-                            )
-                        }
-                    }.padding(8).padding(.bottom, (store.busy || !store.output.isEmpty) ? 56 : 12)
+            ScrollViewReader { proxy in
+                ScrollView {
+                    if items.isEmpty { emptyStateView(compact: true) }
+                    else {
+                        LazyVStack(spacing: 4) {
+                            ForEach(items) { item in
+                                InstanceListRow(
+                                    item: item, store: store, appearance: appearance, palette: palette,
+                                    isSelected: selected?.id == item.id,
+                                    canUpgrade: store.canUpgrade(item),
+                                    onSelect: {
+                                        withAnimation(AetherVisual.anim(AetherVisual.quickFade, reduceMotion: reduceMotion, style: appearance.animationStyle)) {
+                                            selectedInstanceID = item.id
+                                        }
+                                    },
+                                    onOpen: { store.open(item) },
+                                    onUpgrade: { upgradeRequest = UpgradeRequest(instances: [item], force: false) },
+                                    onInspectLogs: { inspectingLogs = item }
+                                )
+                                .id(item.id)
+                            }
+                        }.padding(8).padding(.bottom, (store.busy || !store.output.isEmpty) ? 56 : 12)
+                    }
+                }
+                .onChange(of: selectedInstanceID) { targetID in
+                    guard let targetID else { return }
+                    withAnimation(AetherVisual.anim(AetherVisual.quickFade, reduceMotion: reduceMotion, style: appearance.animationStyle)) {
+                        proxy.scrollTo(targetID, anchor: .center)
+                    }
                 }
             }.frame(width: 294).background(palette.listBackground)
             Rectangle().fill(palette.hairline).frame(width: 0.5)
             Group {
-                if let item = selectedInstance {
+                if let item = selected {
                     InstanceDetailInspector(
                         item: item, store: store, appearance: appearance, palette: palette,
                         onUpgrade: { upgradeRequest = UpgradeRequest(instances: [item], force: false) },
@@ -388,12 +424,12 @@ struct MainView: View {
         }
     }
 
-    private var galleryGridWorkspace: some View {
+    private func galleryGridWorkspace(items: [ManagedInstance]) -> some View {
         ScrollView {
-            if filteredInstances.isEmpty { emptyStateView(compact: false) }
+            if items.isEmpty { emptyStateView(compact: false) }
             else {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 274, maximum: 360), spacing: 14)], spacing: 14) {
-                    ForEach(filteredInstances) { item in
+                    ForEach(items) { item in
                         InstanceGalleryCard(
                             item: item, store: store, appearance: appearance, palette: palette,
                             onInspect: {
@@ -413,7 +449,7 @@ struct MainView: View {
     private func selectAdjacentInstance(offset: Int) {
         let items = filteredInstances
         guard !items.isEmpty else { return }
-        let currentIndex = selectedInstance.flatMap { sel in items.firstIndex(where: { $0.id == sel.id }) } ?? 0
+        let currentIndex = resolvedSelection(in: items).flatMap { sel in items.firstIndex(where: { $0.id == sel.id }) } ?? 0
         let nextIndex = min(max(currentIndex + offset, 0), items.count - 1)
         withAnimation(AetherVisual.anim(AetherVisual.quickFade, reduceMotion: reduceMotion, style: appearance.animationStyle)) {
             selectedInstanceID = items[nextIndex].id
@@ -421,10 +457,25 @@ struct MainView: View {
     }
 
     private func emptyStateView(compact: Bool) -> some View {
-        VStack(spacing: 8) {
+        let isFiltered = !store.instances.isEmpty && (sidebarSelection != .all || !searchText.isEmpty)
+        return VStack(spacing: 10) {
             SheetSymbol(name: store.instances.isEmpty ? "square.grid.2x2" : "magnifyingglass", color: palette.symbolTint, size: compact ? 40 : 50)
             Text(store.instances.isEmpty ? "未检测到 Antigravity 实例" : "没有符合筛选条件的实例").font(.system(size: compact ? 13 : 14, weight: .semibold)).foregroundStyle(palette.primaryText)
             Text(store.instances.isEmpty ? "请确认官方原版已安装或新建分身。" : "尝试切换左侧分组或清空搜索内容。").font(.system(size: 12)).foregroundStyle(palette.secondaryText).multilineTextAlignment(.center)
+            if isFiltered {
+                Button("清空筛选与搜索") {
+                    withAnimation(AetherVisual.anim(AetherVisual.quickFade, reduceMotion: reduceMotion, style: appearance.animationStyle)) {
+                        sidebarSelection = .all
+                        searchText = ""
+                    }
+                }
+                .buttonStyle(AppleButtonStyle(palette: palette, tone: .secondary, compact: true))
+                .padding(.top, 2)
+            } else if store.instances.isEmpty {
+                Button("重新检测实例") { store.refresh(force: true) }
+                    .buttonStyle(AppleButtonStyle(palette: palette, tone: .primary, compact: true))
+                    .padding(.top, 2)
+            }
         }.frame(maxWidth: .infinity, minHeight: compact ? 240 : 320).padding(20)
     }
 

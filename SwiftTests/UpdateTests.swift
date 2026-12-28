@@ -101,4 +101,13 @@ final class UpdateTests: XCTestCase {
         XCTAssertEqual(decoder.append(Data(utf8Bytes.dropFirst(4))), "中文进度\n")
         XCTAssertEqual(decoder.append(Data("tail".utf8), finishing: true), "tail")
     }
+
+    func testTaskRunStateSortPriorityAndSortOrder() {
+        XCTAssertGreaterThan(TaskRunState.needsAttention.sortPriority, TaskRunState.error.sortPriority)
+        XCTAssertGreaterThan(TaskRunState.error.sortPriority, TaskRunState.stalled.sortPriority)
+        XCTAssertGreaterThan(TaskRunState.stalled.sortPriority, TaskRunState.runningTask.sortPriority)
+        XCTAssertGreaterThan(TaskRunState.runningTask.sortPriority, TaskRunState.idle.sortPriority)
+        XCTAssertGreaterThan(TaskRunState.idle.sortPriority, TaskRunState.stopped.sortPriority)
+        XCTAssertEqual(InstanceSortOrder.allCases.count, 5)
+    }
 }

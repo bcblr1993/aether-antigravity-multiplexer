@@ -447,6 +447,17 @@ enum InstanceViewMode: String, CaseIterable, Identifiable {
     var symbol: String { self == .split ? "sidebar.left" : "square.grid.2x2" }
 }
 
+enum InstanceSortOrder: String, CaseIterable, Identifiable {
+    case index, activity, cpu, memory, disk
+    var id: String { rawValue }
+    var title: String {
+        switch self { case .index: return "默认编号"; case .activity: return "活跃状态"; case .cpu: return "CPU 占用"; case .memory: return "内存占用"; case .disk: return "数据占用" }
+    }
+    var symbol: String {
+        switch self { case .index: return "list.number"; case .activity: return "waveform.path.ecg"; case .cpu: return "cpu"; case .memory: return "memorychip"; case .disk: return "internaldrive" }
+    }
+}
+
 enum SidebarDestination: Hashable {
     case all, running, activeTasks, unauthenticated, upgradable
     case account(String)
@@ -477,6 +488,9 @@ enum TaskRunState: Equatable, Sendable {
     }
     var isActiveTask: Bool {
         self == .runningTask || self == .stalled || self == .needsAttention
+    }
+    var sortPriority: Int {
+        switch self { case .needsAttention: return 5; case .error: return 4; case .stalled: return 3; case .runningTask: return 2; case .idle: return 1; case .stopped: return 0 }
     }
 }
 
